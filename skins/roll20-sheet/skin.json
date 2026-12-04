@@ -1,0 +1,7 @@
+{
+  "label": "Roll20 시트 쇼케이스",
+  "type": "board",
+  "global": "NHRoll20",
+  "version": "18",
+  "write_label": "+ 시트 등록"
+}

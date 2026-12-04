@@ -1,0 +1,40 @@
+/* Roll20 시트 쇼케이스 스킨 */
+.r20-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 22px; margin-top: 1.2rem; }
+.r20-card { display: flex; flex-direction: column; border: 1px solid var(--line, #ffffff2a); overflow: hidden;
+  background: var(--pbg, #f5f7fc); color: var(--pnk, #10162e);   /* 게시판 글 카드(.paper)와 같은 테마 색 */ text-decoration: none; transition: transform .2s, border-color .2s, box-shadow .2s; }
+.r20-card:hover, .r20-card:focus-visible { transform: translateY(-3px); border-color: var(--pt, #7aa5ff); box-shadow: 0 10px 24px #0006; }
+.r20-thumb { --s: .3; position: relative; height: 220px; overflow: hidden; background: #fff; border-bottom: 1px solid var(--line, #ffffff2a); }
+.r20-thumb .r20-frame { position: absolute; top: 0; left: 0; width: 900px; height: calc(220px / var(--s)); border: 0;
+  transform: scale(var(--s)); transform-origin: 0 0; pointer-events: none; }
+.r20-thumb-wait { display: grid; place-items: center; height: 100%; color: #667; font-size: .8rem; }
+.r20-card-body { display: grid; gap: 6px; padding: 12px 14px 14px; }
+.r20-card-title { font-size: 1.02rem; line-height: 1.35; color: var(--m-fg-0c1230, #0c1230); }
+.r20-card-meta { font-size: .74rem; color: var(--m-fg-6b7595, #6b7595); }
+.r20-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.r20-tag { padding: 1px 8px; border: 1px solid var(--pa, #3556c9); color: var(--pa, #3556c9); font-size: .68rem; font-weight: 600; letter-spacing: .03em; }
+
+.r20-post header .r20-tags { margin-bottom: .4rem; }
+.r20-summary { white-space: pre-wrap; margin: 0 0 1rem; opacity: .85; }
+.r20-stage { overflow: hidden; background: #fff; }
+.r20-stage .r20-frame { display: block; width: 100%; height: 600px; border: 0; background: #fff; }
+
+.r20-editor { display: grid; gap: 12px; }
+.r20-field { display: grid; gap: 4px; font-size: .8rem; }
+.r20-field > span { opacity: .7; letter-spacing: .04em; }
+.r20-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.r20-sum { min-height: 64px; resize: vertical; }
+.r20-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; height: 70vh; min-height: 420px; }
+.r20-src { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.r20-kinds { margin-bottom: -4px; }
+.r20-code { flex: 1; width: 100%; box-sizing: border-box; resize: none; padding: 10px; border: 1px solid var(--line, #ffffff2a);
+  background: #0b0d18; color: #dfe6ff; font: 12.5px/1.55 ui-monospace, Consolas, monospace; tab-size: 2; white-space: pre; }
+.r20-code[hidden] { display: none; }
+.r20-live { min-width: 0; min-height: 0; overflow: hidden; background: #fff; border: 1px solid var(--line, #ffffff2a); box-sizing: border-box; }
+.r20-live .r20-frame { width: 100%; height: 100%; border: 0; }
+@media (max-width: 760px) {
+  .r20-row, .r20-split { grid-template-columns: 1fr; }
+  .r20-split { height: auto; }
+  .r20-code, .r20-live { height: 60vh; }
+}
+.r20-tr-note { margin: 0; color: #ff8a8a; font-size: .76rem; }
+.r20-tr-note:empty { display: none; }

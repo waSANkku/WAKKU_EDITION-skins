@@ -1,0 +1,47 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>roll20-sheet 미리보기 점검</title></head>
+<body>
+<!-- 브라우저로 열면 예제 시트를 그려요. 점검용이라 iframe sandbox를 빼서 바깥에서 시트 DOM을 들여다볼 수 있어요. -->
+<section id="view"></section>
+<script>
+const S = { admin: false };
+let cleanups = [];
+const view = document.getElementById('view');
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false || k === 'sandbox') continue;
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+const btn = (label, onclick, cls = '') => h('button', { type: 'button', class: 'btn ' + cls, onclick }, label);
+const toast = m => { document.title = 'toast: ' + m; };
+const NHShare = { button: () => h('span') };
+const SHEET = { id: 1, title: '점검 시트', game_system: 'TEST', author: 'me', summary: '', views: 0,
+  created_at: '2026-12-04 00:00:00', updated_at: '2026-12-04 00:00:00', translation: '{"hello":"안녕","Skill":"기술"}',
+  css: '.box{border:1px solid #888;padding:4px}',
+  html: `<div class="box">
+<input type="text" name="attr_character_name" value="테스트">
+<input type="number" name="attr_str" value="3"><input type="number" name="attr_dex" value="2">
+<input type="number" name="attr_total" value="@{str}+@{dex}" disabled>
+<span name="attr_mod" class="mod"></span>
+<button type="roll" name="roll_check" class="check" value="&{template:test} {{name=@{character_name}}} {{roll=[[1d20+@{str}]]}}"></button>
+<button type="action" name="act_boost" class="boost">boost</button>
+<span data-i18n="hello" class="hi">x</span>
+<fieldset class="repeating_skills"><span data-i18n="Skill"></span><input type="text" name="attr_skillname" value="검술"><input type="number" name="attr_skillval" value="5"><button type="roll" class="sk" value="/roll 1d6+@{skillval}"></button></fieldset>
+<span name="attr_skillcount" class="cnt"></span><span name="attr_lastskill" class="last"></span>
+</div>
+<rolltemplate class="sheet-rolltemplate-test"><div class="tpl">{{name}}|{{roll}}|{{#rollWasCrit() roll}}CRIT{{/rollWasCrit() roll}}|^{hello}</div></rolltemplate>
+<script type="text/worker">
+on('change:str', function () { getAttrs(['str'], function (v) { setAttrs({ mod: (+v.str) * 2 }); }); });
+on('clicked:boost', function () { setAttrs({ str: 10 }); });
+on('sheet:opened', function () { getSectionIDs('skills', function (ids) { setAttrs({ skillcount: ids.length }); }); });
+on('change:repeating_skills:skillval', function (e) { setAttrs({ lastskill: e.newValue }); });
+<\/script>` };
+async function api() { return { data: SHEET }; }
+</script>
+<script src="../skins/roll20-sheet/roll20-sheet.js"></script>
+<script>NHRoll20.route('sheet', '1');</script>
+</body></html>
