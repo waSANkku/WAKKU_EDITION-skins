@@ -23,8 +23,9 @@ function movie_ensure_table(PDO $pdo): void
     $ref = $sqlite ? 'INTEGER' : 'INT UNSIGNED';
     $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
     $pdo->exec("CREATE TABLE IF NOT EXISTS movie_entries (
-        id $pk, board_id $ref NOT NULL, tmdb_id INT NULL, title VARCHAR(250) NOT NULL,
-        release_year VARCHAR(4) NOT NULL, director VARCHAR(250) NOT NULL, poster VARCHAR(100) NOT NULL,
+        id $pk, board_id $ref NOT NULL, tmdb_id INT NULL, category VARCHAR(40) NULL,
+        title VARCHAR(250) NOT NULL, release_year VARCHAR(4) NOT NULL, director VARCHAR(250) NOT NULL,
+        poster TEXT NOT NULL, backdrop TEXT NULL,
         status VARCHAR(8) NOT NULL, watched_on VARCHAR(10) NOT NULL, companions VARCHAR(160) NOT NULL,
         rating INT NOT NULL, review VARCHAR(300) NOT NULL,
         watched_dates TEXT NULL, rating_half INT NULL,
@@ -36,8 +37,10 @@ function movie_ensure_table(PDO $pdo): void
 function movie_ensure_viewing_columns(PDO $pdo, bool $sqlite): void
 {
     $sql = $sqlite ? 'PRAGMA table_info(movie_entries)' : 'SHOW COLUMNS FROM movie_entries';
-    $columns = array_column($pdo->query($sql)->fetchAll(), $sqlite ? 'name' : 'Field');
-    foreach (['watched_dates' => 'TEXT NULL', 'rating_half' => 'INT NULL', 'backdrop' => 'VARCHAR(100) NULL'] as $column => $type) {
+    $rows = $pdo->query($sql)->fetchAll();
+    $nameKey = $sqlite ? 'name' : 'Field';
+    $columns = array_column($rows, $nameKey);
+    foreach (['watched_dates' => 'TEXT NULL', 'rating_half' => 'INT NULL', 'backdrop' => 'TEXT NULL', 'category' => 'VARCHAR(40) NULL'] as $column => $type) {
         if (in_array($column, $columns, true)) { continue; }
         try {
             $pdo->exec("ALTER TABLE movie_entries ADD COLUMN $column $type");
@@ -47,12 +50,23 @@ function movie_ensure_viewing_columns(PDO $pdo, bool $sqlite): void
             if (!$duplicate) { throw $e; }
         }
     }
+    if (!$sqlite) {
+        foreach ($rows as $col) {
+            $field = (string) ($col['Field'] ?? '');
+            $colType = (string) ($col['Type'] ?? '');
+            if ($field === 'poster' && stripos($colType, 'varchar(100)') === 0) {
+                $pdo->exec('ALTER TABLE movie_entries MODIFY COLUMN poster TEXT NOT NULL');
+            } elseif ($field === 'backdrop' && stripos($colType, 'varchar(100)') === 0) {
+                $pdo->exec('ALTER TABLE movie_entries MODIFY COLUMN backdrop TEXT NULL');
+            }
+        }
+    }
 }
 
 function movie_board(): array
 {
     $board = instance('board');
-    if ($board['skin'] !== 'movie') { fail('영화 게시판을 찾을 수 없어요.', 404); }
+    if ($board['skin'] !== 'movie') { fail('티켓 게시판을 찾을 수 없어요.', 404); }
     movie_ensure_table(db());
     return $board;
 }
@@ -85,6 +99,49 @@ function movie_tmdb(string $path, array $query): array
 function movie_image_path($path): string
 {
     return is_string($path) && preg_match('~^/[A-Za-z0-9]+\.(?:jpg|png|webp)$~D', $path) ? $path : '';
+}
+
+// 수동/편집 이미지: 빈 값, TMDB 경로(/abc.jpg), 게시판 업로드(../uploads/...), 외부 http(s) URL 허용
+function movie_media_image($value, string $label): string
+{
+    if (!is_string($value)) { fail($label . ' 이미지 주소 형식을 확인해 주세요.'); }
+    $v = trim($value);
+    if ($v === '') { return ''; }
+    if (movie_image_path($v) !== '') { return $v; }
+    if (preg_match('#^\.\./uploads/[a-f0-9]{32}\.(?:jpg|png|gif|webp)$#D', $v)) { return $v; }
+    if (strlen($v) <= 2048 && preg_match('#^https?://[^\s<>"\']+$#iD', $v)) { return $v; }
+    fail($label . ' 이미지 주소 형식을 확인해 주세요.');
+}
+
+function movie_category(array $input): string
+{
+    $v = $input['category'] ?? '';
+    if (!is_string($v)) { fail('분류 형식을 확인해 주세요.'); }
+    $v = trim((string) preg_replace('/\s+/u', ' ', $v));
+    if (mb_strlen($v, 'UTF-8') > 40) { fail('분류는 40자 이하로 입력해 주세요.'); }
+    return $v;
+}
+
+function movie_row_category(array $row): string
+{
+    $cat = trim((string) ($row['category'] ?? ''));
+    if ($cat !== '') { return $cat; }
+    return $row['tmdb_id'] !== null ? '영화' : '';
+}
+
+function movie_board_categories(PDO $pdo, int $boardId, ?string $status = null): array
+{
+    $sql = "SELECT DISTINCT CASE WHEN (category IS NULL OR category = '') AND tmdb_id IS NOT NULL THEN '영화' ELSE COALESCE(category, '') END AS cat
+        FROM movie_entries WHERE board_id = ?";
+    $params = [$boardId];
+    if ($status !== null) {
+        $sql .= ' AND status = ?';
+        $params[] = $status;
+    }
+    $sql .= ' ORDER BY cat';
+    $st = $pdo->prepare($sql);
+    $st->execute($params);
+    return array_values(array_filter(array_map('trim', $st->fetchAll(PDO::FETCH_COLUMN)), 'strlen'));
 }
 
 function movie_metadata(array $item): array
@@ -125,23 +182,50 @@ function route_movie_search(): void
     ok(array_map('movie_metadata', array_slice($data['results'] ?? [], 0, 20)));
 }
 
+function route_movie_categories(): void
+{
+    admin_read();
+    $board = movie_board();
+    ok(movie_board_categories(db(), (int) $board['id']));
+}
+
 function route_movies(): void
 {
     $board = movie_board();
     $status = $_GET['status'] ?? 'watched';
-    if (!in_array($status, ['watched', 'want'], true)) { fail('관람 상태를 확인해 주세요.'); }
+    if (!in_array($status, ['watched', 'want'], true)) { fail('상태를 확인해 주세요.'); }
+    $rawCat = $_GET['category'] ?? '';
+    if (!is_string($rawCat)) { fail('분류 형식을 확인해 주세요.'); }
+    $category = trim((string) preg_replace('/\s+/u', ' ', $rawCat));
+    if (mb_strlen($category, 'UTF-8') > 40) { fail('분류는 40자 이하로 입력해 주세요.'); }
     $page = max(1, min(1000000, (int) ($_GET['page'] ?? 1)));
     $offset = ($page - 1) * 24;
-    $st = db()->prepare("SELECT id, tmdb_id, title, release_year, director, poster, backdrop, status, watched_on, watched_dates, companions, rating, review, rating_half
-        FROM movie_entries WHERE board_id = ? AND status = ? ORDER BY watched_on DESC, id DESC LIMIT 25 OFFSET $offset");
-    $st->execute([$board['id'], $status]);
+    $where = 'board_id = ? AND status = ?';
+    $params = [$board['id'], $status];
+    if ($category !== '') {
+        if ($category === '영화') {
+            $where .= " AND (category = ? OR ((category IS NULL OR category = '') AND tmdb_id IS NOT NULL))";
+        } else {
+            $where .= ' AND category = ?';
+        }
+        $params[] = $category;
+    }
+    $pdo = db();
+    $st = $pdo->prepare("SELECT id, tmdb_id, category, title, release_year, director, poster, backdrop, status, watched_on, watched_dates, companions, rating, review, rating_half
+        FROM movie_entries WHERE $where ORDER BY watched_on DESC, id DESC LIMIT 25 OFFSET $offset");
+    $st->execute($params);
     $rows = $st->fetchAll();
     $entries = array_map(static function (array $row): array {
-        $row['views'] = count(movie_row_dates($row));   // 회차: 관람일 개수
+        $row['category'] = movie_row_category($row);
+        $row['views'] = count(movie_row_dates($row));   // 회차: 기록일 개수
         unset($row['watched_dates']);
         return movie_public_rating($row);
     }, array_slice($rows, 0, 24));
-    ok(['entries' => $entries, 'more' => count($rows) > 24]);
+    ok([
+        'entries' => $entries,
+        'more' => count($rows) > 24,
+        'categories' => movie_board_categories($pdo, (int) $board['id'], $status),
+    ]);
 }
 
 // 예전 기록은 watched_dates가 비어 있고 watched_on 하나만 있어요.
@@ -157,7 +241,7 @@ function movie_entry(int $boardId, int $id): array
     $st = db()->prepare('SELECT * FROM movie_entries WHERE board_id = ? AND id = ?');
     $st->execute([$boardId, $id]);
     $row = $st->fetch();
-    if (!$row) { fail('영화 기록을 찾을 수 없어요.', 404); }
+    if (!$row) { fail('기록을 찾을 수 없어요.', 404); }
     return $row;
 }
 
@@ -167,6 +251,7 @@ function route_movie_entry(): void
     $board = movie_board();
     $row = movie_entry((int) $board['id'], (int) ($_GET['id'] ?? 0));
     $row['watched_dates'] = movie_row_dates($row);
+    $row['category'] = movie_row_category($row);
     ok(movie_public_rating($row));
 }
 
@@ -180,12 +265,12 @@ function movie_public_rating(array $row): array
 function movie_watched_dates(array $input): array
 {
     $dates = $input['watched_dates'] ?? [$input['watched_on'] ?? ''];
-    if (!is_array($dates) || count($dates) > 200) { fail('관람일은 최대 200개까지 기록할 수 있어요.'); }
+    if (!is_array($dates) || count($dates) > 200) { fail('기록일은 최대 200개까지 기록할 수 있어요.'); }
     $valid = [];
     foreach ($dates as $date) {
         if ($date === '') { continue; }
         if (!is_string($date) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $m) ||
-            !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) { fail('관람일을 확인해 주세요.'); }
+            !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) { fail('기록일을 확인해 주세요.'); }
         $valid[$date] = true;
     }
     $dates = array_keys($valid);
@@ -204,8 +289,8 @@ function movie_manual_metadata(array $input): array
 {
     $title = movie_text($input, 'title', 250);
     $year = movie_text($input, 'release_year', 4);
-    if ($title === '') { fail('영화 제목을 입력해 주세요.'); }
-    if ($year !== '' && !preg_match('/^[1-9][0-9]{3}$/D', $year)) { fail('개봉연도를 네 자리 숫자로 입력해 주세요.'); }
+    if ($title === '') { fail('제목을 입력해 주세요.'); }
+    if ($year !== '' && !preg_match('/^[1-9][0-9]{3}$/D', $year)) { fail('연도를 네 자리 숫자로 입력해 주세요.'); }
     return [$title, $year, movie_text($input, 'director', 250)];
 }
 
@@ -213,10 +298,10 @@ function route_movie_save(): void
 {
     require_admin();
     $board = movie_board();
-    $in = json_body(8192);
+    $in = json_body(32768);
     $id = (int) ($in['id'] ?? 0);
     $status = $in['status'] ?? '';
-    if (!in_array($status, ['want', 'watched'], true)) { fail('관람 상태를 선택해 주세요.'); }
+    if (!in_array($status, ['want', 'watched'], true)) { fail('상태를 선택해 주세요.'); }
     $dates = $status === 'watched' ? movie_watched_dates($in) : [];
     $date = $dates ? $dates[count($dates) - 1] : '';
     $rating = $status === 'watched' ? ($in['rating'] ?? 0) : 0;
@@ -225,23 +310,33 @@ function route_movie_save(): void
     }
     $companions = $status === 'watched' ? movie_text($in, 'companions', 160) : '';
     $review = $status === 'watched' ? movie_text($in, 'review', 300) : '';
-    // 고른 스틸컷. 키가 없으면(예전 화면) null로 두고 기존 값을 그대로 써요.
-    $backdrop = null;
-    if (array_key_exists('backdrop', $in)) {
-        $backdrop = movie_image_path($in['backdrop']);
-        if ($in['backdrop'] !== '' && $backdrop === '') { fail('스틸컷을 다시 선택해 주세요.'); }
-    }
+    $poster = array_key_exists('poster', $in) ? movie_media_image($in['poster'], '표지') : null;
+    $backdrop = array_key_exists('backdrop', $in) ? movie_media_image($in['backdrop'], '배경') : null;
+    $category = array_key_exists('category', $in) ? movie_category($in) : null;
+
     $pdo = db();
     $notes = [$status, $date, $companions, (int) $rating, $review, json_encode($dates), (int) ($rating * 2)];
     if ($id) {
         $existing = movie_entry((int) $board['id'], $id);
         if ($existing['tmdb_id'] === null) {
-            $pdo->prepare('UPDATE movie_entries SET title=?, release_year=?, director=?, status=?, watched_on=?, companions=?, rating=?, review=?, watched_dates=?, rating_half=? WHERE board_id=? AND id=?')
-                ->execute(array_merge(movie_manual_metadata($in), $notes, [$board['id'], $id]));
-            ok(['id' => $id]);
+            [$title, $year, $director] = movie_manual_metadata($in);
+            $nextPoster = $poster !== null ? $poster : (string) $existing['poster'];
+            $nextBackdrop = $backdrop !== null ? $backdrop : (string) ($existing['backdrop'] ?? '');
+            $nextCat = $category !== null ? $category : (string) ($existing['category'] ?? '');
+        } else {
+            if (array_key_exists('title', $in)) {
+                [$title, $year, $director] = movie_manual_metadata($in);
+            } else {
+                $title = (string) $existing['title'];
+                $year = (string) $existing['release_year'];
+                $director = (string) $existing['director'];
+            }
+            $nextPoster = $poster !== null ? $poster : (string) $existing['poster'];
+            $nextBackdrop = $backdrop !== null ? $backdrop : (string) ($existing['backdrop'] ?? '');
+            $nextCat = $category !== null ? $category : movie_row_category($existing);
         }
-        $pdo->prepare('UPDATE movie_entries SET status=?, watched_on=?, companions=?, rating=?, review=?, watched_dates=?, rating_half=?, backdrop=COALESCE(?, backdrop) WHERE board_id=? AND id=?')
-            ->execute(array_merge($notes, [$backdrop, $board['id'], $id]));
+        $pdo->prepare('UPDATE movie_entries SET category=?, title=?, release_year=?, director=?, poster=?, backdrop=?, status=?, watched_on=?, companions=?, rating=?, review=?, watched_dates=?, rating_half=? WHERE board_id=? AND id=?')
+            ->execute(array_merge([$nextCat, $title, $year, $director, $nextPoster, $nextBackdrop], $notes, [$board['id'], $id]));
         ok(['id' => $id]);
     }
 
@@ -251,17 +346,28 @@ function route_movie_save(): void
         $data = movie_tmdb('/movie/' . $tmdbId, ['append_to_response' => 'credits']);
         if (($data['id'] ?? null) !== $tmdbId || !empty($data['adult'])) { fail('영화 정보를 확인할 수 없어요.'); }
         $movie = movie_metadata($data);
+        if ($poster !== null) { $movie['poster'] = $poster; }
         if ($backdrop !== null) { $movie['backdrop'] = $backdrop; }
+        $cat = ($category !== null && $category !== '') ? $category : '영화';
     } else {
         [$title, $year, $director] = movie_manual_metadata($in);
-        $movie = ['tmdb_id' => null, 'title' => $title, 'release_year' => $year, 'director' => $director, 'poster' => '', 'backdrop' => ''];
+        $movie = [
+            'tmdb_id' => null,
+            'title' => $title,
+            'release_year' => $year,
+            'director' => $director,
+            'poster' => $poster !== null ? $poster : '',
+            'backdrop' => $backdrop !== null ? $backdrop : '',
+        ];
+        $cat = $category !== null ? $category : '';
     }
-    if ($movie['title'] === '') { fail('영화 제목을 입력해 주세요.'); }
+    if ($movie['title'] === '') { fail('제목을 입력해 주세요.'); }
     try {
-        $pdo->prepare('INSERT INTO movie_entries (board_id,tmdb_id,title,release_year,director,poster,backdrop,status,watched_on,companions,rating,review,watched_dates,rating_half)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute(array_merge([$board['id']], array_values($movie), $notes));
+        $pdo->prepare('INSERT INTO movie_entries (board_id,tmdb_id,category,title,release_year,director,poster,backdrop,status,watched_on,companions,rating,review,watched_dates,rating_half)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute(array_merge([$board['id'], $movie['tmdb_id'], $cat, $movie['title'], $movie['release_year'], $movie['director'], $movie['poster'], $movie['backdrop']], $notes));
     } catch (PDOException $e) {
-        if ($tmdbId && (string) $e->getCode() === '23000') { fail('이미 등록한 영화예요. 기존 티켓에서 관람 상태를 바꿔 주세요.', 409); }
+        if ($tmdbId && (string) $e->getCode() === '23000') { fail('이미 등록한 작품이에요. 기존 티켓에서 상태를 바꿔 주세요.', 409); }
         throw $e;
     }
     ok(['id' => (int) $pdo->lastInsertId()]);
@@ -273,12 +379,13 @@ function route_movie_delete(): void
     $board = movie_board();
     $st = db()->prepare('DELETE FROM movie_entries WHERE board_id = ? AND id = ?');
     $st->execute([$board['id'], (int) (json_body(1024)['id'] ?? 0)]);
-    if (!$st->rowCount()) { fail('영화 기록을 찾을 수 없어요.', 404); }
+    if (!$st->rowCount()) { fail('기록을 찾을 수 없어요.', 404); }
     ok();
 }
 
 return [
     'list' => [false, 'route_movies'],
+    'categories' => [false, 'route_movie_categories'],
     'search' => [false, 'route_movie_search'],
     'stills' => [false, 'route_movie_stills'],
     'entry' => [false, 'route_movie_entry'],

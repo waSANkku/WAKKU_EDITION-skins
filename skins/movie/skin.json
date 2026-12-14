@@ -1,14 +1,14 @@
 {
-  "label": "영화 티켓",
+  "label": "티켓 (영화·독서·게임)",
   "type": "board",
   "global": "NHMovie",
-  "version": "7",
-  "write_label": "+ 영화 등록",
+  "version": "9",
+  "write_label": "+ 티켓 등록",
   "manage_on_board": true,
   "api_keys": {
     "tmdb_token": {
       "label": "TMDB · API 읽기 액세스 토큰",
-      "hint": "영화의 제목·포스터·개봉연도·감독 검색에 사용해요. TMDB 계정의 API 설정에서 발급받으세요.",
+      "hint": "TMDB 영화 검색에 사용해요(선택). 등록하지 않아도 직접 입력으로 영화·독서·게임 등을 기록할 수 있어요.",
       "max_length": 1024
     }
   }
