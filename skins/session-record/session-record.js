@@ -5,9 +5,59 @@
 //  · 캘린더 연동(기본 캘린더 자동 동기화 · 기존 일정 불러오기) 및 공수표 원클릭 세션 전환
 // board/board.js의 전역 도우미(h, api, S, view, toast, btn, BOARD, cleanups)를 사용해요.
 (() => {
-  const STATUS_LABEL = { planned: '예정', playing: '진행 중', done: '완주', dropped: '중단' };
+const boardApi = api;
+// 기록 용도(TRPG / 범용)를 알아낸 뒤에 화면을 만든다. 용도를 바꾸면 restart로 다시 만든다.
+const createSkin = (seed, restart) => {
+  const GENERAL = seed.settings?.mode === 'general';
+  // 범용 모드에서 바꿔 부르는 말. 긴 구절이 먼저 와야 한다.
+  const TERMS = {
+    'THANK YOU FOR PLAYING': 'THANK YOU',
+    'SESSION RECEIPT': 'RECEIPT',
+    'TOTAL SESSIONS': 'TOTAL RECORDS',
+    'SESSION RECORD': 'RECORD',
+    'PL, GM, GM+PL': '종이책, 전자책, 극장',
+    'A룰, PC1, GM': '소설, 작가 이름',
+    '공수표가 자동으로': '볼 목록에서 자동으로',
+    'A룰 PC1 횟수': '소설 횟수',
+    'GM/PL, PC': '작가, 별점',
+    '시나리오 제목': '제목',
+    '시나리오 링크': '작품 링크',
+    '공수표를 추가': '볼 목록에 추가',
+    '다인 PC번호': '읽은 권수',
+    '예: PC1)': '예: 상권)',
+    '룰      ': '분류    ',
+    'SESSION': 'RECORD',
+    '공수표 목록': '볼 목록',
+    '대기 공수표': '볼 목록',
+    '공수표 제목': '볼 작품 제목',
+    '누적 플레이': '누적 시간',
+    '함께할 멤버': '함께할 사람',
+    '세션 기록': '기록',
+    '청산 완료': '완료',
+    '대기/청산': '대기/완료',
+    '진행 날짜': '날짜',
+    '공수표를': '볼 목록을',
+    '공수표가': '볼 목록이',
+    '공수표': '볼 목록',
+    '약속일': '예정일',
+    '세션': '기록',
+    '룰을': '분류를',
+    '완주': '완료',
+    '멤버': '동행',
+    '룰': '분류',
+  };
+  const TERM_RE = new RegExp(Object.keys(TERMS).join('|').replace(/[+]/g, '\\+').replace(/[)]/g, '\\)'), 'g');
+  const term = s => GENERAL ? s.replace(TERM_RE, k => TERMS[k]) : s;
+  // L('문구') 또는 L`문구 ${값}`. 값(사용자가 쓴 글)은 바꾸지 않는다.
+  const L = (s, ...vals) => typeof s === 'string' ? term(s) : s.map((part, i) => term(part) + (i < vals.length ? vals[i] : '')).join('');
+  const api = async (...args) => {
+    try { return await boardApi(...args); }
+    catch (err) { if (err instanceof Error) err.message = term(err.message); throw err; }
+  };
+
+  const STATUS_LABEL = { planned: '예정', playing: '진행 중', done: L('완주'), dropped: '중단' };
   const ROLE_LABEL = { pl: 'PL', gm: 'GM', both: 'GM+PL', undecided: '미정', '': '' };
-  const PROMISE_STATUS = { waiting: '대기 중', cleared: '청산 완료' };
+  const PROMISE_STATUS = { waiting: '대기 중', cleared: L('청산 완료') };
   const DEFAULT_TOOLS = ['코코포리아', 'Roll20', 'FVTT', '오프라인', '디스코드'];
   const CHIP_PALETTES = [
     { name: '수채화', colors: ['#738AE0', '#DB799C', '#40A691', '#D68C57', '#A181D6', '#4A9ACB', '#94A452', '#CC6C64', '#738897'] },
@@ -42,7 +92,15 @@
     ['checkbox', '체크박스'],
   ];
   const COL_TYPE_LABEL = Object.fromEntries(COL_TYPES);
-  const COL_PRESETS = [
+  const COL_PRESETS = GENERAL ? [
+    { name: '작가·감독', type: 'text', options: [] },
+    { name: '별점', type: 'chip', options: ['★★★★★', '★★★★', '★★★', '★★', '★'] },
+    { name: '장르', type: 'multi_chip', options: [] },
+    { name: '플랫폼', type: 'chip', options: ['종이책', '전자책', '극장', 'OTT'] },
+    { name: '쪽수', type: 'number', options: [] },
+    { name: '작품 링크', type: 'url', options: [] },
+    { name: '메모', type: 'text', options: [] },
+  ] : [
     { name: 'GM/PL', type: 'chip', options: ['PL', 'GM', 'GM+PL'] },
     { name: 'PC', type: 'text', options: [] },
     { name: '함께한 멤버', type: 'multi_chip', options: [] },
@@ -193,7 +251,7 @@
       onclick: dismiss
     }, '✕ 닫기');
     const modal = h('div', {
-      class: 'paper sr-modal' + (confirmation ? ' sr-confirm' : '') + (modalClass ? ' ' + modalClass : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title || '세션'
+      class: 'paper sr-modal' + (confirmation ? ' sr-confirm' : '') + (modalClass ? ' ' + modalClass : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title || L('세션')
     },
     h('div', { class: 'sr-modal-head' }, h('strong', null, title || ''), closeBtn),
     h('div', { class: 'sr-modal-body' }, bodyNode));
@@ -341,7 +399,7 @@
   ];
   const PROMISE_STATUS_OPTS = [
     { value: 'waiting', label: '대기 중', cls: 'pst-waiting', dot: true },
-    { value: 'cleared', label: '청산 완료', cls: 'pst-cleared', dot: true },
+    { value: 'cleared', label: L('청산 완료'), cls: 'pst-cleared', dot: true },
   ];
   const PROMISE_ROLE_OPTS = [
     { value: 'undecided', label: '미정', cls: 'role-empty', dot: false },
@@ -560,12 +618,18 @@
 
   // 숨길 수 있는 기본 열 (제목 · 관리 열은 항상 표시)
   const BASE_COL_LABELS = {
-    entries: { status: '상태', rule: '룰', date: '진행 날짜' },
-    promises: { status: '상태', rule: '룰', partner: '함께할 멤버', role: '예정 역할', date: '약속일', link: '링크', note: '메모' },
+    entries: { status: '상태', rule: L('룰'), date: L('진행 날짜') },
+    promises: { status: '상태', rule: L('룰'), partner: L('함께할 멤버'), role: '예정 역할', date: L('약속일'), link: '링크', note: '메모' },
   };
   const hiddenBaseCols = (data, scope) => {
     const list = data?.settings?.hidden_columns?.[scope];
     return new Set(Array.isArray(list) ? list.filter(k => BASE_COL_LABELS[scope][k]) : []);
+  };
+  // 화면에서 뺄 열. 범용 모드의 '예정 역할'은 설정에 저장하지 않고 여기서만 뺀다.
+  const viewHiddenCols = (data, scope) => {
+    const hidden = hiddenBaseCols(data, scope);
+    if (GENERAL && scope === 'promises') hidden.add('role');
+    return hidden;
   };
   async function setBaseColHidden(data, scope, key, hide) {
     const all = { entries: [...hiddenBaseCols(data, 'entries')], promises: [...hiddenBaseCols(data, 'promises')] };
@@ -600,10 +664,10 @@
     if (activePopover && activePopover.anchor === anchor) { closeActivePopover(); return; }
     closeActivePopover();
 
-    const nameIn = h('input', { class: 'sr-pop-in', type: 'text', maxlength: '40', placeholder: '새 열 이름 (예: GM/PL, PC)', 'aria-label': '새 열 이름' });
+    const nameIn = h('input', { class: 'sr-pop-in', type: 'text', maxlength: '40', placeholder: L('새 열 이름 (예: GM/PL, PC)'), 'aria-label': '새 열 이름' });
     const typeSel = h('select', { class: 'sr-pop-in', 'aria-label': '열 변수 타입' },
       COL_TYPES.map(([v, l]) => h('option', { value: v }, l)));
-    const optIn = h('input', { class: 'sr-pop-in', type: 'text', maxlength: '400', placeholder: '선택지 쉼표 구분 (예: PL, GM, GM+PL)', 'aria-label': '선택 칩 목록' });
+    const optIn = h('input', { class: 'sr-pop-in', type: 'text', maxlength: '400', placeholder: L('선택지 쉼표 구분 (예: PL, GM, GM+PL)'), 'aria-label': '선택 칩 목록' });
     const optWrap = h('div', { hidden: true }, optIn);
     typeSel.addEventListener('change', () => {
       optWrap.hidden = !(typeSel.value === 'chip' || typeSel.value === 'multi_chip');
@@ -717,7 +781,7 @@
         COL_PRESETS.map(p => btn(`+ ${p.name}`, () => addRow(p), 'sm')),
         btn('+ 직접 열 추가', () => addRow(), 'sm solid')),
       h('div', { class: 'sr-set-acts' }, btn('취소', closeModal, ''), saveBtn));
-    openModal({ title: scope === 'promises' ? '공수표 표 열 관리' : '표 열 관리', bodyNode: body });
+    openModal({ title: scope === 'promises' ? L('공수표 표 열 관리') : '표 열 관리', bodyNode: body });
   }
 
   function filterableTh(label, { active = false, sortTag = '', spec = null, onHide = null } = {}) {
@@ -916,7 +980,8 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  let cache = null;
+  let cache = seed;
+  let seedFresh = true;
 
   const DEFAULT_ENTRY_FILTER = {
     status: '', rule: '', title: '', year: '', sort: 'date_desc', q: '', custom: {}
@@ -1093,7 +1158,7 @@
   const ruleChipCls = v => `sr-rule-chip tone-${ruleTone(v)}`;
   function openRulePicker(anchor, data, currentVal, onSelect, onColorChange) {
     openTagPicker(anchor, {
-      title: '룰', choices: data.rules || [], currentVal, keyFn: chipKeyRule, chipCls: ruleChipCls,
+      title: L('룰'), choices: data.rules || [], currentVal, keyFn: chipKeyRule, chipCls: ruleChipCls,
       dataObj: data, onColorChange, onSelect, maxLength: 80
     });
   }
@@ -1106,7 +1171,7 @@
       return td;
     }
     const chip = smartChip(rule || '—', rule ? ruleChipCls(rule) : 'role-empty', {
-      interactive: true, chevron: true, title: '클릭해서 룰 변경',
+      interactive: true, chevron: true, title: L('클릭해서 룰 변경'),
       color: rule ? getChipColor(chipKeyRule(rule), data) : undefined,
       onclick: () => openRulePicker(chip, data, rule, v => { onSave(v).catch(e => toast(e.message, true)); }, onColorChange)
     });
@@ -1136,7 +1201,7 @@
     return field;
   }
 
-  function rulePickField(data, value, { emptyLabel = '룰', inline = false } = {}) {
+  function rulePickField(data, value, { emptyLabel = L('룰'), inline = false } = {}) {
     return chipPickField({
       value, emptyLabel, inline,
       styleOf: v => ({ cls: ruleChipCls(v), color: getChipColor(chipKeyRule(v), data) }),
@@ -1233,6 +1298,13 @@
   let showPromiseImport = false;
   let showSettings = false;
 
+  function syncWriteLabel() {
+    const link = document.querySelector('#admin a[href="#/write"]');
+    if (!link) return;
+    link.dataset.srLabel ??= link.textContent;
+    link.textContent = GENERAL ? '+ 기록' : link.dataset.srLabel;
+  }
+
   function clearHeaderActions() {
     const box = document.getElementById('admin');
     if (!box) return;
@@ -1241,6 +1313,7 @@
 
   function syncHeaderActions({ canImport = false, importOpen = false, onToggleImport, canExport = false, onExport, canSettings = false, settingsOpen = false, onToggleSettings } = {}) {
     clearHeaderActions();
+    syncWriteLabel();
     const box = document.getElementById('admin');
     if (!box) return;
     if (canImport && onToggleImport) {
@@ -1272,9 +1345,10 @@
   }
 
   async function load(force = false) {
-    if (!cache || force) {
+    if (!cache || (force && !seedFresh)) {
       cache = (await api('session-record_list')).data;
     }
+    seedFresh = false;
     return cache;
   }
 
@@ -1305,18 +1379,18 @@
 
   // ---------------------------------------------------------------- 상단 대시보드 · 탭 · 설정 패널
   const DASH_ITEMS = [
-    ['total', 'kpi-total', '전체 세션', st => String(st.total_entries || 0)],
-    ['done', 'kpi-done', '완주', st => String(st.done_count || 0)],
-    ['time', 'kpi-time', '누적 플레이', st => (st.total_minutes ? formatDuration(st.total_minutes) : '0분')],
-    ['promises', 'kpi-wait', '대기 공수표', st => String(st.waiting_promises || 0)],
+    ['total', 'kpi-total', L('전체 세션'), st => String(st.total_entries || 0)],
+    ['done', 'kpi-done', L('완주'), st => String(st.done_count || 0)],
+    ['time', 'kpi-time', L('누적 플레이'), st => (st.total_minutes ? formatDuration(st.total_minutes) : '0분')],
+    ['promises', 'kpi-wait', L('대기 공수표'), st => String(st.waiting_promises || 0)],
   ];
 
   const DASH_STYLES = [
-    { id: 'editorial', name: '에디토리얼', desc: '세리프 숫자와 얇은 구분선', sampleNum: '42', sampleUnit: '회', sampleLbl: '전체 세션' },
-    { id: 'swiss', name: '스위스 포스터', desc: '굵은 숫자와 반전 배경', sampleNum: '42', sampleUnit: '회', sampleLbl: '전체 세션' },
-    { id: 'specimen', name: '스펙시트', desc: '각진 숫자와 컬러 밑줄', sampleNum: '42', sampleUnit: '회', sampleLbl: '전체 세션' },
-    { id: 'marquee', name: '타이포 스트립', desc: '기울인 숫자와 사선 구분', sampleNum: '42', sampleUnit: '회', sampleLbl: '전체 세션' },
-    { id: 'arcade', name: '도트 레트로', desc: '픽셀 숫자와 하트 점수판', sampleNum: '42', sampleUnit: '회', sampleLbl: '전체 세션' },
+    { id: 'editorial', name: '에디토리얼', desc: '세리프 숫자와 얇은 구분선', sampleNum: '42', sampleUnit: '회', sampleLbl: L('전체 세션') },
+    { id: 'swiss', name: '스위스 포스터', desc: '굵은 숫자와 반전 배경', sampleNum: '42', sampleUnit: '회', sampleLbl: L('전체 세션') },
+    { id: 'specimen', name: '스펙시트', desc: '각진 숫자와 컬러 밑줄', sampleNum: '42', sampleUnit: '회', sampleLbl: L('전체 세션') },
+    { id: 'marquee', name: '타이포 스트립', desc: '기울인 숫자와 사선 구분', sampleNum: '42', sampleUnit: '회', sampleLbl: L('전체 세션') },
+    { id: 'arcade', name: '도트 레트로', desc: '픽셀 숫자와 하트 점수판', sampleNum: '42', sampleUnit: '회', sampleLbl: L('전체 세션') },
   ];
 
   function getDashStyle(settings) {
@@ -1392,10 +1466,10 @@
   function getWidgetFieldOptions(cols = []) {
     return [
       { id: 'status', name: '상태', type: 'status' },
-      { id: 'rule', name: '룰', type: 'rule' },
-      { id: 'title', name: '시나리오 제목', type: 'text' },
+      { id: 'rule', name: L('룰'), type: 'rule' },
+      { id: 'title', name: L('시나리오 제목'), type: 'text' },
       { id: 'year', name: '연도', type: 'text' },
-      { id: 'role', name: '내 역할 (레거시)', type: 'role' },
+      ...(GENERAL ? [] : [{ id: 'role', name: '내 역할 (레거시)', type: 'role' }]),
       ...(cols || []).filter(c => c && c.id && c.name).map(c => ({ id: `c:${c.id}`, name: c.name, type: c.type || 'text', col: c })),
     ];
   }
@@ -1453,10 +1527,10 @@
     ['count_by', '값별 COUNT'],
   ];
   const RECEIPT_SUMMARY_OPTS = [
-    ['total', '전체 세션'],
-    ['done', '완주'],
-    ['time', '누적 플레이'],
-    ['promises', '대기 공수표'],
+    ['total', L('전체 세션')],
+    ['done', L('완주')],
+    ['time', L('누적 플레이')],
+    ['promises', L('대기 공수표')],
     ['rounds', '총 회차'],
     ['playing', '진행 중'],
   ];
@@ -1513,7 +1587,7 @@
       { id: 'total_minutes', name: '진행 시간', type: 'duration' },
       { id: 'rounds', name: '진행 회차 수', type: 'rounds' },
       { id: 'status', name: '상태', type: 'status' },
-      { id: 'rule', name: '룰', type: 'rule' },
+      { id: 'rule', name: L('룰'), type: 'rule' },
       { id: 'year', name: '연도', type: 'year' },
       ...(cols || []).filter(c => c && c.id && c.name).map(c => ({
         id: `c:${c.id}`,
@@ -2079,10 +2153,10 @@
       .filter(p => p && p.status === 'waiting' && (normSummaryScope === 'all' || !rule || p.rule === rule)).length;
     const sumTotalTimeText = sumTotalMinutes > 0 ? formatDuration(sumTotalMinutes) : '0분';
     const summaryMap = {
-      total: ['전체 세션', `${sumEntries.length}건`],
-      done: ['완주', `${sumDoneCount}건`],
-      time: ['누적 플레이', sumTotalTimeText],
-      promises: ['대기 공수표', `${sumWaitingPromises}건`],
+      total: [L('전체 세션'), `${sumEntries.length}건`],
+      done: [L('완주'), `${sumDoneCount}건`],
+      time: [L('누적 플레이'), sumTotalTimeText],
+      promises: [L('대기 공수표'), `${sumWaitingPromises}건`],
       rounds: ['총 회차', `${sumTotalRounds}회`],
       playing: ['진행 중', `${sumPlayingCount}건`],
     };
@@ -2112,14 +2186,14 @@
         summaryItems.push({ key: k, label: w.label, value: evalDashboardWidget(w, sumEntries) });
       }
     }
-    const summaryScopeNote = (normSummaryScope === 'all' && !!rule) ? '전체 룰 기준' : '';
+    const summaryScopeNote = (normSummaryScope === 'all' && !!rule) ? L('전체 룰 기준') : '';
     const now = new Date();
     const issuedAt = `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
     const ymd = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-    const boardLabel = (document.querySelector('.head h1, header h1, h1')?.textContent || '').trim() || BOARD || 'SESSION RECORD';
+    const boardLabel = (document.querySelector('.head h1, header h1, h1')?.textContent || '').trim() || BOARD || L('SESSION RECORD');
     const receiptNo = `SR-${ymd}-${String(matched.length).padStart(3, '0')}`;
-    const heading = String(title || '').trim() || 'SESSION RECEIPT';
-    const ruleLabel = rule || '전체 룰';
+    const heading = String(title || '').trim() || L('SESSION RECEIPT');
+    const ruleLabel = rule || L('전체 룰');
     const periodLabel = formatReceiptPeriodLabel(normFrom, normTo);
     const entryLines = matched.map((e, i) => {
       const { rawStart, rawEnd } = schedCache.get(e) || getReceiptEntrySchedule(e);
@@ -2181,7 +2255,7 @@
       model.heading,
       `${model.boardLabel}`,
       line,
-      `룰      : ${model.ruleLabel}`,
+      L`룰      : ${model.ruleLabel}`,
       `집계기간 : ${model.periodLabel}`,
       `발급일시 : ${model.issuedAt}`,
       `영수번호 : ${model.receiptNo}`,
@@ -2219,9 +2293,9 @@
       }
     }
     if (model.showEntries) {
-      out.push(line, `세부 세션 내역 (${model.entryLines.length}건)`);
+      out.push(line, L`세부 세션 내역 (${model.entryLines.length}건)`);
       if (!model.entryLines.length) {
-        out.push('(표시할 세션 없음)');
+        out.push(L('(표시할 세션 없음)'));
       } else {
         for (const row of model.entryLines) {
           out.push(row.values
@@ -2230,7 +2304,7 @@
         }
       }
     }
-    out.push(dbl, '* THANK YOU FOR PLAYING *');
+    out.push(dbl, L('* THANK YOU FOR PLAYING *'));
     return out.join('\n');
   }
 
@@ -2453,11 +2527,11 @@
     // Entry details (1-line receipt table)
     if (model.showEntries) {
       pushHr(false);
-      ops.push({ kind: 'left', x: padX, text: `세부 세션 내역 (${model.entryLines.length}건)`, y, font: `700 11.5px ${sansFont}`, color: '#1a1d24' });
+      ops.push({ kind: 'left', x: padX, text: L`세부 세션 내역 (${model.entryLines.length}건)`, y, font: `700 11.5px ${sansFont}`, color: '#1a1d24' });
       y += 18;
       const shown = model.entryLines.slice(0, RECEIPT_MAX_PNG_ENTRIES);
       if (!shown.length) {
-        pushCenter('표시할 세션이 없습니다.', `500 11px ${sansFont}`, '#6b7280', 18);
+        pushCenter(L('표시할 세션이 없습니다.'), `500 11px ${sansFont}`, '#6b7280', 18);
       } else {
         const hasInfo = !!model.hasEntryValues;
         const noW = 20;
@@ -2475,7 +2549,7 @@
           head: true,
           y,
           no: 'NO',
-          title: 'SESSION',
+          title: L('SESSION'),
           info: hasInfo ? 'INFO' : '',
           date: 'DATE',
           hasInfo,
@@ -2532,7 +2606,7 @@
     pushHr(false);
     ops.push({ kind: 'barcode', y });
     pushSpacer(54);
-    pushCenter('* THANK YOU FOR PLAYING *', `600 10.5px ${monoFont}`, '#5b6270', 16);
+    pushCenter(L('* THANK YOU FOR PLAYING *'), `600 10.5px ${monoFont}`, '#5b6270', 16);
     pushSpacer(18);
 
     const paperH = y;
@@ -2781,7 +2855,7 @@
         ctx.font = `800 13px ${sansFont}`;
         ctx.fillStyle = '#1a1d24';
         ctx.textAlign = 'left';
-        ctx.fillText('TOTAL SESSIONS', ox + padX, oy + op.y + 6);
+        ctx.fillText(L('TOTAL SESSIONS'), ox + padX, oy + op.y + 6);
         ctx.font = `800 17px ${monoFont}`;
         ctx.textAlign = 'right';
         ctx.fillText(`${model.totalEntries}건`, ox + paperW - padX, oy + op.y + 4);
@@ -2843,12 +2917,12 @@
     const entrySection = model.showEntries
       ? h('div', { class: 'sr-rcpt-entries' },
           h('div', { class: 'sr-rcpt-hr' }),
-          h('div', { class: 'sr-rcpt-sec-lbl' }, `세부 세션 내역 (${model.entryLines.length}건)`),
+          h('div', { class: 'sr-rcpt-sec-lbl' }, L`세부 세션 내역 (${model.entryLines.length}건)`),
           model.entryLines.length
             ? h('div', { class: 'sr-rcpt-etable' + (hasInfo ? ' has-info' : '') },
                 h('div', { class: 'sr-rcpt-erow head' },
                   h('span', { class: 'sr-rcpt-eno' }, 'NO'),
-                  h('span', null, 'SESSION'),
+                  h('span', null, L('SESSION')),
                   hasInfo ? h('span', { class: 'sr-rcpt-einfo' }, 'INFO') : null,
                   h('span', { class: 'sr-rcpt-edate' }, 'DATE')),
                 model.entryLines.map(row => {
@@ -2859,10 +2933,10 @@
                     hasInfo ? h('span', { class: 'sr-rcpt-einfo', title: row.values || '' }, row.values || '—') : null,
                     h('span', { class: 'sr-rcpt-edate' }, dLines.map(dl => h('span', null, dl))));
                 }))
-            : h('p', { class: 'sr-rcpt-empty' }, '해당 조건의 세션이 없어요.'))
+            : h('p', { class: 'sr-rcpt-empty' }, L('해당 조건의 세션이 없어요.')))
       : null;
 
-    return h('article', { class: 'sr-receipt-paper', 'aria-label': '세션 영수증 미리보기' },
+    return h('article', { class: 'sr-receipt-paper', 'aria-label': L('세션 영수증 미리보기') },
       h('header', { class: 'sr-rcpt-head' },
         h('div', { class: 'sr-rcpt-title' }, model.heading),
         h('div', { class: 'sr-rcpt-board' }, model.boardLabel),
@@ -2889,14 +2963,14 @@
       h('div', { class: 'sr-rcpt-items' }, itemNodes),
       h('div', { class: 'sr-rcpt-hr double' }),
       h('div', { class: 'sr-rcpt-total' },
-        h('span', null, 'TOTAL SESSIONS'),
+        h('span', null, L('TOTAL SESSIONS')),
         h('strong', null, `${model.totalEntries}건`)),
       entrySection,
       h('div', { class: 'sr-rcpt-hr' }),
       h('div', { class: 'sr-rcpt-barcode' },
         createReceiptBarcodeSvg(model.barcodeSeed),
         h('div', { class: 'sr-rcpt-barcode-txt' }, model.receiptNo)),
-      h('footer', { class: 'sr-rcpt-foot' }, '* THANK YOU FOR PLAYING *'));
+      h('footer', { class: 'sr-rcpt-foot' }, L('* THANK YOU FOR PLAYING *')));
   }
 
   function openReceiptModal(data, onSaved) {
@@ -3072,7 +3146,7 @@
     }
 
     const presetHost = h('div', { class: 'sr-rcpt-presets' });
-    const ruleSel = h('select', { class: 'sr-in', 'aria-label': '조회할 룰' });
+    const ruleSel = h('select', { class: 'sr-in', 'aria-label': L('조회할 룰') });
     const fromIn = h('input', {
       type: 'date', class: 'sr-in', value: state.dateFrom, 'aria-label': '집계 시작일'
     });
@@ -3082,7 +3156,7 @@
     const periodQuickHost = h('div', { class: 'sr-rcpt-period-quick' });
     const titleInput = h('input', {
       type: 'text', class: 'sr-in', maxlength: '60',
-      placeholder: 'SESSION RECEIPT', value: state.title, 'aria-label': '영수증 제목'
+      placeholder: L('SESSION RECEIPT'), value: state.title, 'aria-label': '영수증 제목'
     });
     const showEntriesChk = h('input', { type: 'checkbox', checked: state.showEntries });
     const summaryPillsHost = h('div', { class: 'sr-rcpt-info-pills' });
@@ -3097,7 +3171,7 @@
         drawPresets();
         drawPreview();
       }
-    }, '이 룰 기준');
+    }, L('이 룰 기준'));
     const summaryScopeAllBtn = h('button', {
       type: 'button',
       class: 'sr-rcpt-period-pill',
@@ -3108,7 +3182,7 @@
         drawPresets();
         drawPreview();
       }
-    }, '전체 룰');
+    }, L('전체 룰'));
     const summarySyncBtn = btn('대시보드 연동', () => {
       state.summaryFields = null;
       state.activePresetId = '';
@@ -3161,7 +3235,7 @@
         counts.set(r, (counts.get(r) || 0) + 1);
       }
       const opts = [
-        h('option', { value: '', selected: state.rule === '' }, `전체 룰 (${periodEntries.length}건)`),
+        h('option', { value: '', selected: state.rule === '' }, L`전체 룰 (${periodEntries.length}건)`),
         ...ruleNames.map(r => h('option', { value: r, selected: state.rule === r }, `${r} (${counts.get(r) || 0}건)`)),
       ];
       if (state.rule && !ruleNameSet.has(state.rule)) {
@@ -3209,7 +3283,7 @@
         ? (Array.isArray(data.settings?.widgets) ? data.settings.widgets : [])
             .filter(w => w && w.id && w.label && widgetConflictsWithRule(w, state.rule)).length
         : 0;
-      summaryScopeHint.textContent = excludedCount ? `다른 룰 위젯 ${excludedCount}개 자동 제외` : '';
+      summaryScopeHint.textContent = excludedCount ? L`다른 룰 위젯 ${excludedCount}개 자동 제외` : '';
       summaryScopeHint.hidden = !excludedCount;
       summarySyncBtn.classList.toggle('solid', isSynced);
       summarySyncBtn.setAttribute('aria-pressed', String(isSynced));
@@ -3408,7 +3482,7 @@
         });
         const labelIn = h('input', {
           type: 'text', class: 'sr-in sr-rcpt-label-in', maxlength: '40',
-          placeholder: '표시명 (선택, 예: 다인 PC번호)', value: item.label || '', 'aria-label': '항목 표시명'
+          placeholder: L('표시명 (선택, 예: 다인 PC번호)'), value: item.label || '', 'aria-label': '항목 표시명'
         });
         const curFd = fieldMap.get(item.field);
 
@@ -3484,7 +3558,7 @@
               item.adjustments.map((a, aIdx) => {
                 const aKeyIn = h('input', {
                   type: 'text', class: 'sr-in', maxlength: '60', list: adjDlId,
-                  value: a.key || '', placeholder: '값 이름 (예: PC1)', 'aria-label': '가산할 값 이름'
+                  value: a.key || '', placeholder: L('값 이름 (예: PC1)'), 'aria-label': '가산할 값 이름'
                 });
                 const aDeltaIn = h('input', {
                   type: 'number', class: 'sr-in sr-rcpt-offset-in', step: '1',
@@ -3811,16 +3885,16 @@
         h('div', { class: 'sr-set-title' }, '프리셋'),
         presetHost),
       h('div', { class: 'sr-rcpt-sec' },
-        h('div', { class: 'sr-set-title' }, '룰 & 영수증 헤더'),
+        h('div', { class: 'sr-set-title' }, L('룰 & 영수증 헤더')),
         h('div', { class: 'sr-rcpt-field-grid' },
-          h('label', { class: 'sr-rcpt-lbl' }, h('span', null, '룰 선택'), ruleSel),
+          h('label', { class: 'sr-rcpt-lbl' }, h('span', null, L('룰 선택')), ruleSel),
           h('label', { class: 'sr-rcpt-lbl' }, h('span', null, '영수증 제목'), titleInput)),
         h('div', { class: 'sr-rcpt-period-box' },
           h('span', { class: 'sr-rcpt-lbl' }, '집계 기간'),
           h('div', { class: 'sr-rcpt-period-row' }, fromIn, h('span', { class: 'sr-rcpt-period-sep' }, '~'), toIn),
           periodQuickHost),
         summaryBox,
-        h('label', { class: 'sr-check-inline' }, showEntriesChk, '하단에 세부 세션 내역 함께 표시'),
+        h('label', { class: 'sr-check-inline' }, showEntriesChk, L('하단에 세부 세션 내역 함께 표시')),
         infoBox),
       h('div', { class: 'sr-rcpt-sec' },
         h('div', { class: 'sr-set-title' }, '집계 항목 (SUM / COUNT)'),
@@ -3841,7 +3915,7 @@
     drawPreview();
 
     openModal({
-      title: '세션 영수증',
+      title: L('세션 영수증'),
       modalClass: 'sr-receipt-modal',
       bodyNode: h('div', { class: 'sr-receipt-layout' }, ctrlCol, previewCol),
     });
@@ -3986,12 +4060,12 @@
       widgetListHost.replaceChildren(...draftWidgets.map((w, idx) => {
         const lblIn = h('input', {
           class: 'sr-in', type: 'text', maxlength: '40', value: w.label,
-          placeholder: '위젯 이름 (예: A룰 PC1 횟수)', 'aria-label': `${idx + 1}번 위젯 이름`
+          placeholder: L('위젯 이름 (예: A룰 PC1 횟수)'), 'aria-label': `${idx + 1}번 위젯 이름`
         });
         lblIn.addEventListener('input', () => { w.label = lblIn.value; });
 
         const metSel = h('select', { class: 'sr-in', 'aria-label': `${idx + 1}번 위젯 지표` },
-          h('option', { value: 'count', selected: w.metric !== 'duration' }, '세션 횟수'),
+          h('option', { value: 'count', selected: w.metric !== 'duration' }, L('세션 횟수')),
           h('option', { value: 'duration', selected: w.metric === 'duration' }, '진행 시간 합계'));
         metSel.addEventListener('change', () => { w.metric = metSel.value; });
 
@@ -4004,7 +4078,7 @@
           const dlId = `sr-wdl-${idx}-${cIdx}`;
           const vIn = h('input', {
             class: 'sr-in', type: 'text', maxlength: '120', list: dlId, value: c.value || '',
-            placeholder: '비교 값 (예: A룰, PC1, GM)', 'aria-label': '비교 값'
+            placeholder: L('비교 값 (예: A룰, PC1, GM)'), 'aria-label': '비교 값'
           });
           vIn.hidden = (c.op === 'empty' || c.op === 'not_empty');
           const dl = h('datalist', { id: dlId });
@@ -4044,7 +4118,7 @@
             h('span', { class: 'sr-widget-prev dim' }, `현재 ${previewCount}`),
             btn('위젯 삭제', () => { draftWidgets.splice(idx, 1); drawWidgetsEditor(); }, 'sm danger')),
           h('div', { class: 'sr-cond-list' },
-            condRows.length ? condRows : h('p', { class: 'dim sr-cond-empty' }, '조건이 없으면 전체 세션을 집계해요.')),
+            condRows.length ? condRows : h('p', { class: 'dim sr-cond-empty' }, L('조건이 없으면 전체 세션을 집계해요.'))),
           h('div', { class: 'sr-widget-foot' },
             btn('+ AND 조건 추가', () => {
               if (w.conditions.length >= 8) { toast('조건은 최대 8개까지 추가할 수 있어요.', true); return; }
@@ -4058,7 +4132,7 @@
     const colListHost = h('div', { class: 'sr-col-list' });
     const drawColsEditor = () => {
       if (!draftCols.length) {
-        colListHost.replaceChildren(h('p', { class: 'dim sr-col-empty' }, '현재 기본 4개 열(상태 · 룰 · 시나리오 제목 · 진행 날짜)만 표시 중이에요. 아래 버튼으로 필요한 열을 자유롭게 추가해 보세요.'));
+        colListHost.replaceChildren(h('p', { class: 'dim sr-col-empty' }, L('현재 기본 4개 열(상태 · 룰 · 시나리오 제목 · 진행 날짜)만 표시 중이에요. 아래 버튼으로 필요한 열을 자유롭게 추가해 보세요.')));
         drawWidgetsEditor();
         return;
       }
@@ -4104,8 +4178,8 @@
     };
 
     const widgetBtnRow = h('div', { class: 'sr-col-presets' },
-      btn('+ GM 횟수 위젯', () => addPresetWidget('GM 횟수', 'GM'), 'sm'),
-      btn('+ PL 횟수 위젯', () => addPresetWidget('PL 횟수', 'PL'), 'sm'),
+      GENERAL ? null : btn('+ GM 횟수 위젯', () => addPresetWidget('GM 횟수', 'GM'), 'sm'),
+      GENERAL ? null : btn('+ PL 횟수 위젯', () => addPresetWidget('PL 횟수', 'PL'), 'sm'),
       btn('+ 맞춤 위젯 추가', () => {
         if (draftWidgets.length >= 24) { toast('위젯은 최대 24개까지 추가할 수 있어요.', true); return; }
         draftWidgets.push({
@@ -4140,10 +4214,10 @@
     const drawColorGroups = () => {
       const rules = [...new Set([...(data.rules || []), ...(data.entries || []).map(e => e.rule),
         ...(data.promises || []).map(e => e.rule)].filter(Boolean))];
-      const groups = [{ title: '룰', type: '기본 열', items: rules.map(r => ({
+      const groups = [{ title: L('룰'), type: '기본 열', items: rules.map(r => ({
         key: chipKeyRule(r), label: r, cls: 'sr-rule-chip tone-' + ruleTone(r)
       })) }];
-      for (const [title, options] of [['세션 상태', ENTRY_STATUS_OPTS], ['공수표 상태', PROMISE_STATUS_OPTS]]) {
+      for (const [title, options] of [[L('세션 상태'), ENTRY_STATUS_OPTS], [L('공수표 상태'), PROMISE_STATUS_OPTS]]) {
         groups.push({
           title, type: '기본 열',
           items: options.map(opt => ({ ...opt, key: chipKeyStatus(opt.cls) }))
@@ -4192,27 +4266,30 @@
       } catch (err) { toast(err.message, true); }
     };
 
-    const clearEntriesBtn = btn(`세션 기록 전체 초기화 (${entryCount}건)`, () => runClear(
+    const clearEntriesBtn = btn(L`세션 기록 전체 초기화 (${entryCount}건)`, () => runClear(
       'entries', false,
-      `등록된 세션 기록 ${entryCount}건을 모두 삭제할까요?\n연동된 캘린더 일정도 함께 삭제되며 되돌릴 수 없어요.`,
-      res => `세션 기록 ${res.deleted_entries || 0}건을 초기화했어요.`
+      L`등록된 세션 기록 ${entryCount}건을 모두 삭제할까요?\n연동된 캘린더 일정도 함께 삭제되며 되돌릴 수 없어요.`,
+      res => L`세션 기록 ${res.deleted_entries || 0}건을 초기화했어요.`
     ), 'sm danger');
     clearEntriesBtn.disabled = entryCount === 0;
 
-    const clearPromisesBtn = btn(`공수표 전체 초기화 (${promiseCount}건)`, () => runClear(
+    const clearPromisesBtn = btn(L`공수표 전체 초기화 (${promiseCount}건)`, () => runClear(
       'promises', false,
-      `등록된 공수표 ${promiseCount}건을 모두 삭제할까요? 되돌릴 수 없어요.`,
-      res => `공수표 ${res.deleted_promises || 0}건을 초기화했어요.`
+      L`등록된 공수표 ${promiseCount}건을 모두 삭제할까요? 되돌릴 수 없어요.`,
+      res => L`공수표 ${res.deleted_promises || 0}건을 초기화했어요.`
     ), 'sm danger');
     clearPromisesBtn.disabled = promiseCount === 0;
 
-    const clearAllBtn = btn('전체 초기화 (기록 · 공수표 · 추가 열)', () => runClear(
+    const clearAllBtn = btn(L('전체 초기화 (기록 · 공수표 · 추가 열)'), () => runClear(
       'all', true,
-      '세션 기록, 공수표, 추가한 표 열 구성을 모두 초기 상태로 되돌릴까요?\n연동된 캘린더 일정도 함께 삭제되며 되돌릴 수 없어요.',
-      res => `세션 ${res.deleted_entries || 0}건 · 공수표 ${res.deleted_promises || 0}건 · 표 열 구성을 초기화했어요.`
+      L('세션 기록, 공수표, 추가한 표 열 구성을 모두 초기 상태로 되돌릴까요?\n연동된 캘린더 일정도 함께 삭제되며 되돌릴 수 없어요.'),
+      res => L`세션 ${res.deleted_entries || 0}건 · 공수표 ${res.deleted_promises || 0}건 · 표 열 구성을 초기화했어요.`
     ), 'sm danger');
     clearAllBtn.disabled = entryCount === 0 && promiseCount === 0 && colCount === 0;
 
+    const modeSel = h('select', { class: 'sr-in', 'aria-label': '기록 용도' },
+      h('option', { value: 'trpg', selected: !GENERAL }, 'TRPG 세션'),
+      h('option', { value: 'general', selected: GENERAL }, '범용 (소설 · 영화 등)'));
     const calSel = h('select', { class: 'sr-in', 'aria-label': '기본 연동 캘린더' },
       h('option', { value: '0' }, cals.length ? '캘린더 연동 안 함' : '등록된 캘린더 없음'),
       cals.map(c => h('option', { value: String(c.id), selected: c.id === curCalId }, `${c.title} (${c.slug})`)));
@@ -4242,16 +4319,17 @@
     const navigation = h('div', { class: 'sr-col-presets', role: 'group', 'aria-label': '설정 메뉴' }, buttons.map(([, el]) => el));
     const panel = h('form', {
       class: 'paper sr-settings-panel',
-      'aria-label': '세션 기록 설정',
+      'aria-label': L('세션 기록 설정'),
       onsubmit: async e => {
         e.preventDefault();
         const colsPayload = parseDraftCols();
         const widgetsPayload = readWidgets();
         saveBtn.disabled = true;
         try {
-          await api('session-record_settings_save', {
+          const res = await api('session-record_settings_save', {
             method: 'POST',
             json: {
+              mode: modeSel.value,
               cal_board_id: Number(calSel.value) || 0,
               cal_sync_default: syncDefChk.checked,
               dashboard: {
@@ -4268,6 +4346,12 @@
               widgets: widgetsPayload,
             }
           });
+          if (!res.data?.settings?.mode) throw new Error(OLD_API_MSG);
+          if ((res.data.settings.mode === 'general') !== GENERAL) {
+            toast('기록 용도를 바꿨어요.');
+            await restart();
+            return;
+          }
           if (Number(heightInput.value) !== (data.settings?.table_height || 0)) localHeights.clear();
           await load(true);
           toast('설정을 저장했어요.');
@@ -4276,6 +4360,10 @@
       }
     },
     h('div', { class: 'sr-pform-head' }, navigation, h('small', { class: 'dim' }, '변경 사항은 설정 저장을 누르면 적용돼요.')),
+    h('div', { class: 'sr-set-sec' },
+      h('label', { class: 'sr-font-setting' },
+        h('span', { class: 'sr-set-title' }, '기록 용도'), modeSel,
+        h('small', { class: 'dim' }, '화면에 쓰는 말과 추천 열이 바뀌어요. 저장된 기록은 그대로예요.'))),
     h('div', { 'data-section': 'dashboard', class: 'sr-set-sec' },
       h('div', { class: 'sr-set-title' }, '대시보드 스타일'),
       styleGrid,
@@ -4293,7 +4381,7 @@
     h('div', { 'data-section': 'columns', class: 'sr-set-sec' },
       h('label', { class: 'sr-font-setting' },
         h('span', { class: 'sr-set-title' }, '글자 크기'), fontSelect,
-        h('span', { class: 'sr-font-sample' }, '세션 기록 · 공수표 123')),
+        h('span', { class: 'sr-font-sample' }, L('세션 기록 · 공수표 123'))),
       h('div', { class: 'sr-font-setting' },
         h('label', { class: 'sr-height-field' }, h('span', { class: 'sr-set-title' }, '기본 표 높이'), heightInput, 'px'),
         btn('자동', () => { heightInput.value = ''; }, 'sm'),
@@ -4310,7 +4398,7 @@
       h('div', { class: 'sr-set-calrow' },
         calSel,
         curCal ? h('a', { class: 'btn sm', href: `../calendar/?calendar=${encodeURIComponent(curCal.slug)}` }, icon(SVG.cal), '캘린더 열기 ↗') : null),
-      h('label', { class: 'sr-check-inline' }, syncDefChk, '새 세션 추가 시 기본 연동 캘린더에 자동 등록')),
+      h('label', { class: 'sr-check-inline' }, syncDefChk, L('새 세션 추가 시 기본 연동 캘린더에 자동 등록'))),
     h('div', { 'data-section': 'general', class: 'sr-set-sec sr-danger-sec' },
       h('div', { class: 'sr-set-title' }, '데이터 초기화'),
       h('small', { class: 'dim' }, '잘못 가져온 데이터나 테스트 기록을 한 번에 비울 수 있어요. (삭제한 데이터와 연동 캘린더 일정은 복구할 수 없어요.)'),
@@ -4362,7 +4450,7 @@
       ? h('section', {
         class: `sr-kpis sr-dash-${dashStyle}`,
         'data-dash-style': dashStyle,
-        'aria-label': '세션 요약'
+        'aria-label': L('세션 요약')
       }, kpiNodes)
       : null;
 
@@ -4374,14 +4462,14 @@
     }
     const tabs = h('nav', { class: 'tabs sr-tabs', 'aria-label': '보기 전환' },
       h('a', { class: 'tab' + (tab === 'entries' ? ' on' : ''), href: '#/', 'aria-current': tab === 'entries' ? 'page' : null },
-        '세션 기록', h('em', null, String(st.total_entries || 0))),
+        L('세션 기록'), h('em', null, String(st.total_entries || 0))),
       h('a', { class: 'tab' + (tab === 'promises' ? ' on' : ''), href: '#/promises', 'aria-current': tab === 'promises' ? 'page' : null },
-        '공수표 목록', h('em', null, String(st.waiting_promises || 0))));
+        L('공수표 목록'), h('em', null, String(st.waiting_promises || 0))));
 
     const receiptBtn = h('button', {
       type: 'button',
       class: 'btn sm sr-receipt-btn',
-      title: '룰별 열 값 SUM/COUNT 영수증 조회',
+      title: L('룰별 열 값 SUM/COUNT 영수증 조회'),
       onclick: () => openReceiptModal(baseData)
     }, icon(SVG.receipt), '영수증');
 
@@ -4459,23 +4547,23 @@
   // ---------------------------------------------------------------- CSV / TSV 가져오기 패널
   const ENTRY_CORE_FIELDS = [
     ['', '무시'],
-    ['title', '시나리오 제목 *'],
+    ['title', L('시나리오 제목 *')],
     ['status', '상태'],
-    ['rule', '룰'],
-    ['date', '진행 날짜'],
+    ['rule', L('룰')],
+    ['date', L('진행 날짜')],
     ['duration', '진행 시간 (통계용)'],
     ['note', '상세 메모 (본문)'],
   ];
 
   const PROMISE_FIELDS = [
     ['', '무시'],
-    ['title', '시나리오 제목 *'],
-    ['rule', '룰'],
-    ['partner', '함께할 멤버'],
-    ['role', '예정 역할'],
-    ['promised_at', '약속일'],
-    ['status', '상태 (대기/청산)'],
-    ['scenario_url', '시나리오 링크'],
+    ['title', L('시나리오 제목 *')],
+    ['rule', L('룰')],
+    ['partner', L('함께할 멤버')],
+    ...(GENERAL ? [] : [['role', '예정 역할']]),
+    ['promised_at', L('약속일')],
+    ['status', L('상태 (대기/청산)')],
+    ['scenario_url', L('시나리오 링크')],
     ['note', '메모'],
   ];
 
@@ -4498,9 +4586,10 @@
     if (!s) return '';
     if (/시나리오|제목|세션명|title|session|scenario(?!url|link|링크)/.test(s) && !/링크|url/.test(s)) return 'title';
     if (/룰|시스템|rule|system/.test(s)) return 'rule';
+    if (GENERAL && /분류|매체|종류|category/.test(s)) return 'rule';
     if (/상태|진행여부|완주|청산|status|state/.test(s)) return 'status';
     if (mode === 'promises') {
-      if (/역할|포지션|담당|role|position/.test(s)) return 'role';
+      if (!GENERAL && /역할|포지션|담당|role|position/.test(s)) return 'role';
       if (/링크|주소|url|link/.test(s)) return 'scenario_url';
       if (/메모|후기|비고|감상|기록|코멘트|note|memo|comment|review/.test(s)) return 'note';
       if (/약속|예정일|날짜|일정|date/.test(s)) return 'promised_at';
@@ -4748,11 +4837,11 @@
         h('div', { class: 'sr-prev-wrap' },
           h('table', { class: 'sr-table sr-prev-table' },
             h('thead', null, isPromises
-              ? h('tr', null, h('th', null, allBox), h('th', null, '상태'), h('th', null, '룰'), h('th', null, '제목'), h('th', null, '멤버'), h('th', null, '약속일'))
+              ? h('tr', null, h('th', null, allBox), h('th', null, '상태'), h('th', null, L('룰')), h('th', null, '제목'), h('th', null, L('멤버')), h('th', null, L('약속일')))
               : h('tr', null,
                 h('th', null, allBox),
                 h('th', null, '상태'),
-                h('th', null, '룰'),
+                h('th', null, L('룰')),
                 h('th', null, '제목'),
                 h('th', null, '날짜'),
                 showDurCol ? h('th', null, '시간') : null,
@@ -4905,7 +4994,7 @@
 
     panel.append(
       h('div', { class: 'sr-pform-head' },
-        h('strong', null, isPromises ? '공수표 목록 CSV / 시트 가져오기' : '세션 기록 CSV / 시트 가져오기'),
+        h('strong', null, isPromises ? L('공수표 목록 CSV / 시트 가져오기') : L('세션 기록 CSV / 시트 가져오기')),
         h('small', { class: 'dim' }, '시트에서 복사한 표를 그대로 붙여넣거나 .csv 파일을 올리면 컬럼을 자동으로 맞춰 줘요.')),
       fileInput,
       dropzone,
@@ -5000,7 +5089,7 @@
       return editableTextCell(text, {
         inputType: 'date', value: dates[0]?.date || '', cls: 'sr-td-date',
         onSave: async date => {
-          if (!date && dates[0]?.cal_event_id && !await askSession('연동된 캘린더 일정도 삭제돼요. 날짜를 지울까요?', '날짜 지우기', '진행 날짜')) {
+          if (!date && dates[0]?.cal_event_id && !await askSession('연동된 캘린더 일정도 삭제돼요. 날짜를 지울까요?', '날짜 지우기', L('진행 날짜'))) {
             throw new Error('날짜를 유지했어요.');
           }
           return save(date ? [{ ...(dates[0] || { all_day: true }), date }] : []);
@@ -5028,7 +5117,7 @@
           if (activePopover?.anchor === trigger) closeActivePopover();
         } catch (err) { toast(err.message, true); apply.disabled = false; }
       }, 'sm solid');
-      mountPopover(trigger, h('div', { class: 'sr-popover sr-date-pop', role: 'dialog', 'aria-label': '진행 날짜 수정' },
+      mountPopover(trigger, h('div', { class: 'sr-popover sr-date-pop', role: 'dialog', 'aria-label': L('진행 날짜 수정') },
         fields, h('div', { class: 'sr-set-acts' }, btn('취소', closeActivePopover, 'sm'), apply)));
     } }, text);
     return h('td', { class: 'sr-td-date' }, trigger);
@@ -5096,7 +5185,7 @@
   // 너비를 조절하지 않는 고정 열 (순서 핸들)
   const FIXED_COL_W = { handle: 32 };
   function sizedTable(data, scope, allKeys, suggestions, table) {
-    const hidden = hiddenBaseCols(data, scope);
+    const hidden = viewHiddenCols(data, scope);
     for (const row of Array.from(table.rows)) if (!row.cells[0]?.dataset.col) tagRow(row, allKeys, hidden);
     const keys = allKeys.filter(k => !hidden.has(k));
     const headers = Array.from(table.tHead.rows[0].cells);
@@ -5442,8 +5531,8 @@
       paintQuickStatus();
 
       const qRule = rulePickField(data, '', { inline: true });
-      const qTitle = h('input', { class: 'sr-q-in sr-q-title', type: 'text', maxlength: '200', placeholder: '+ 새 세션 제목 입력 후 Enter…', 'aria-label': '새 세션 제목' });
-      const qDate = h('input', { class: 'sr-q-in', type: 'date', 'aria-label': '진행 날짜' });
+      const qTitle = h('input', { class: 'sr-q-in sr-q-title', type: 'text', maxlength: '200', placeholder: L('+ 새 세션 제목 입력 후 Enter…'), 'aria-label': L('새 세션 제목') });
+      const qDate = h('input', { class: 'sr-q-in', type: 'date', 'aria-label': L('진행 날짜') });
 
       const quickCustomState = {};
       const quickCustomNewOpts = {};
@@ -5500,7 +5589,7 @@
       const addBtn = btn('+ 추가', () => submitQuick(), 'sm solid');
       const submitQuick = async () => {
         const t = qTitle.value.trim();
-        if (!t) { toast('시나리오 제목을 입력해 주세요.', true); qTitle.focus(); return; }
+        if (!t) { toast(L('시나리오 제목을 입력해 주세요.'), true); qTitle.focus(); return; }
         const rounds = qDate.value ? [{ date: qDate.value, all_day: true, start_time: '', end_time: '', minutes: 0, cal_event_id: 0 }] : [];
         addBtn.disabled = true;
         try {
@@ -5535,7 +5624,7 @@
               cal_board_id: rounds.length > 0 && defCalSync ? defCalId : 0,
             }
           });
-          toast('세션을 추가했어요.');
+          toast(L('세션을 추가했어요.'));
           await load(true);
           redraw('focusQuickTitle');
         } catch (err) { toast(err.message, true); addBtn.disabled = false; }
@@ -5617,14 +5706,14 @@
 
       const actCell = h('td', { class: 'sr-td-acts' },
         h('div', { class: 'sr-act-wrap' },
-          entry.trpg_url ? h('a', { class: 'sr-smart log interactive', href: entry.trpg_url, title: entry.trpg_title || '로그' }, icon(SVG.log), h('span', { class: 'sr-smart-lbl' }, '로그')) : null,
+          (!GENERAL && entry.trpg_url) ? h('a', { class: 'sr-smart log interactive', href: entry.trpg_url, title: entry.trpg_title || '로그' }, icon(SVG.log), h('span', { class: 'sr-smart-lbl' }, '로그')) : null,
           (entry.cal_sync && entry.cal_slug) ? h('a', { class: 'sr-smart cal interactive', href: `../calendar/?calendar=${encodeURIComponent(entry.cal_slug)}`, title: '캘린더' }, icon(SVG.cal), h('span', { class: 'sr-smart-lbl' }, '캘린더')) : null,
           S.admin ? h('a', {
             class: 'btn sm', href: `#/edit/${entry.id}`,
             onclick: onOpenEdit ? async e => { e.preventDefault(); await pending; onOpenEdit(entry.id); } : null
           }, '편집') : null,
           S.admin ? btn('삭제', async () => {
-            if (!await askSession(`“${tableTitle(entry)}” 세션 기록을 삭제할까요?\n연동된 캘린더 일정도 함께 삭제됩니다.`)) return;
+            if (!await askSession(L`“${tableTitle(entry)}” 세션 기록을 삭제할까요?\n연동된 캘린더 일정도 함께 삭제됩니다.`)) return;
             try {
               await api('session-record_delete', { method: 'POST', json: { id: entry.id } });
               toast('삭제했어요.');
@@ -5650,7 +5739,7 @@
 
     if (!filtered.length) {
       rows.push(h('tr', null, h('td', { colspan: String(5 + customCols.length), class: 'sr-table-empty dim' },
-        allEntries.length ? '조건에 맞는 세션 기록이 없어요.' : '아직 등록된 세션 기록이 없어요. 위 입력 줄에 제목을 적어 바로 추가하거나 상단 CSV 불러오기를 이용해 보세요.')));
+        allEntries.length ? L('조건에 맞는 세션 기록이 없어요.') : L('아직 등록된 세션 기록이 없어요. 위 입력 줄에 제목을 적어 바로 추가하거나 상단 CSV 불러오기를 이용해 보세요.'))));
     }
 
     const setField = (key, val) => { entryFilter[key] = val; onFilterChange(); };
@@ -5698,11 +5787,11 @@
               ]
             }
           }),
-          filterableTh('룰', {
+          filterableTh(L('룰'), {
             onHide: hideCol('rule', () => { entryFilter.rule = ''; }),
             active: !!entryFilter.rule,
             spec: {
-              title: '룰 필터', kind: 'chips', value: entryFilter.rule, hasActive: !!entryFilter.rule,
+              title: L('룰 필터'), kind: 'chips', value: entryFilter.rule, hasActive: !!entryFilter.rule,
               onReset: () => setField('rule', ''),
               onChange: v => setField('rule', v),
               adminFooter: () => {
@@ -5714,7 +5803,7 @@
                       closeActivePopover();
                       const rList = [...new Set([...(data.rules || []), ...rules])];
                       openChipColorModal({
-                        title: '룰',
+                        title: L('룰'),
                         items: rList.map(r => ({ key: chipKeyRule(r), label: r, cls: `sr-rule-chip tone-${ruleTone(r)}` })),
                         dataObj: data,
                         onSaved: () => onFilterChange()
@@ -5723,7 +5812,7 @@
                   }, '칩 색상'));
               },
               options: [
-                { value: '', label: '전체 룰', count: allEntries.length },
+                { value: '', label: L('전체 룰'), count: allEntries.length },
                 ...rules.map(r => ({
                   value: r, count: allEntries.filter(e => e.rule === r).length,
                   chip: { label: r, cls: `tone-${ruleTone(r)}`, color: getChipColor(chipKeyRule(r), data) }
@@ -5731,14 +5820,14 @@
               ]
             }
           }),
-          filterableTh('시나리오 제목', {
+          filterableTh(L('시나리오 제목'), {
             active: !!entryFilter.title,
             spec: {
               title: '제목 검색', kind: 'text', value: entryFilter.title, hasActive: !!entryFilter.title,
               onReset: () => setField('title', ''), onChange: v => setField('title', v)
             }
           }),
-          filterableTh('진행 날짜', {
+          filterableTh(L('진행 날짜'), {
             onHide: hideCol('date', () => { entryFilter.year = ''; if (!isCustomSort(entryFilter.sort)) entryFilter.sort = 'date_desc'; }),
             active: !!entryFilter.year || entryFilter.sort === 'date_asc' || entryFilter.sort === 'id_desc',
             sortTag: dateSortTag,
@@ -5808,7 +5897,7 @@
           await refreshInPlace();
         }
       });
-      if (formNode) openModal({ title: entryId ? '세션 기록 수정' : '새 세션 기록', bodyNode: formNode });
+      if (formNode) openModal({ title: entryId ? L('세션 기록 수정') : L('새 세션 기록'), bodyNode: formNode });
     };
 
     const drawSettings = () => {
@@ -5860,7 +5949,7 @@
       },
       canExport: entries.length > 0,
       onExport: () => exportCSV(`session-record-${BOARD}.csv`,
-        ['상태', '룰', '시나리오 제목', '날짜', ...customCols.map(c => c.name)],
+        ['상태', L('룰'), L('시나리오 제목'), '날짜', ...customCols.map(c => c.name)],
         entries.map(e => [
           STATUS_LABEL[e.status] || e.status, e.rule, e.title,
           (e.dates || []).map(d => d.all_day ? formatRoundDate(d, false) : `${formatRoundDate(d, false)} ${d.start_time}~${d.end_time}`).join(', '),
@@ -5880,7 +5969,7 @@
       const refresh = () => { drawActiveStrip(); drawList(); };
       const tags = [];
       if (entryFilter.status) tags.push({ label: '상태', value: STATUS_LABEL[entryFilter.status] || entryFilter.status, onRemove: () => { entryFilter.status = ''; refresh(); } });
-      if (entryFilter.rule) tags.push({ label: '룰', value: entryFilter.rule, onRemove: () => { entryFilter.rule = ''; refresh(); } });
+      if (entryFilter.rule) tags.push({ label: L('룰'), value: entryFilter.rule, onRemove: () => { entryFilter.rule = ''; refresh(); } });
       if (entryFilter.title) tags.push({ label: '제목', value: entryFilter.title, onRemove: () => { entryFilter.title = ''; refresh(); } });
       if (entryFilter.year) tags.push({ label: '연도', value: `${entryFilter.year}년`, onRemove: () => { entryFilter.year = ''; refresh(); } });
 
@@ -6024,7 +6113,7 @@
     const reorderOn = canReorder && promiseFilter.sort === 'default';
     const lead = canReorder ? ['handle'] : [];
     const rowKeys = [...lead, 'status', 'rule', 'title', 'partner', 'role', 'date', 'link', 'note', ...customCols.map(c => 'c:' + c.id), 'actions'];
-    const hiddenCols = hiddenBaseCols(data, 'promises');
+    const hiddenCols = viewHiddenCols(data, 'promises');
     const hideCol = (key, clear) => async () => {
       try {
         await setBaseColHidden(data, 'promises', key, true);
@@ -6050,16 +6139,16 @@
       paintQuickRole();
 
       const qRule = rulePickField(data, '', { inline: true });
-      const qTitle = h('input', { class: 'sr-q-in sr-q-title', type: 'text', maxlength: '200', placeholder: '+ 공수표 제목 입력 후 Enter…', 'aria-label': '새 공수표 제목' });
-      const qPartner = h('input', { class: 'sr-q-in', type: 'text', maxlength: '200', placeholder: '함께할 멤버', 'aria-label': '함께할 멤버' });
-      const qDate = h('input', { class: 'sr-q-in', type: 'date', 'aria-label': '약속일' });
-      const qUrl = h('input', { class: 'sr-q-in', type: 'url', maxlength: '2048', placeholder: 'https://…', 'aria-label': '시나리오 링크' });
+      const qTitle = h('input', { class: 'sr-q-in sr-q-title', type: 'text', maxlength: '200', placeholder: L('+ 공수표 제목 입력 후 Enter…'), 'aria-label': L('새 공수표 제목') });
+      const qPartner = h('input', { class: 'sr-q-in', type: 'text', maxlength: '200', placeholder: L('함께할 멤버'), 'aria-label': L('함께할 멤버') });
+      const qDate = h('input', { class: 'sr-q-in', type: 'date', 'aria-label': L('약속일') });
+      const qUrl = h('input', { class: 'sr-q-in', type: 'url', maxlength: '2048', placeholder: 'https://…', 'aria-label': L('시나리오 링크') });
       const qNote = h('input', { class: 'sr-q-in', type: 'text', maxlength: '3000', placeholder: '메모', 'aria-label': '메모' });
       const addBtn = btn('+ 추가', () => submitQuick(), 'sm solid');
 
       const submitQuick = async () => {
         const t = qTitle.value.trim();
-        if (!t) { toast('시나리오 제목을 입력해 주세요.', true); qTitle.focus(); return; }
+        if (!t) { toast(L('시나리오 제목을 입력해 주세요.'), true); qTitle.focus(); return; }
         addBtn.disabled = true;
         try {
           await api('session-record_promise_save', {
@@ -6070,7 +6159,7 @@
               note: qNote.value.trim(), status: 'waiting',
             }
           });
-          toast('공수표를 추가했어요.');
+          toast(L('공수표를 추가했어요.'));
           await load(true);
           redraw('focusQuickPromise');
         } catch (err) { toast(err.message, true); addBtn.disabled = false; }
@@ -6137,7 +6226,7 @@
       const handle = h('button', {
         type: 'button', class: 'sr-row-handle', disabled: !reorderOn,
         'aria-label': `“${p.title}” 순서 옮기기`,
-        title: reorderOn ? '드래그해서 순서 바꾸기 · ↑ ↓ 키로 한 칸씩' : '약속일 정렬을 “기본 순서”로 바꾸면 옮길 수 있어요.'
+        title: reorderOn ? '드래그해서 순서 바꾸기 · ↑ ↓ 키로 한 칸씩' : L('약속일 정렬을 “기본 순서”로 바꾸면 옮길 수 있어요.')
       }, icon(SVG.grip));
       if (!reorderOn) return handle;
       let drag = null;
@@ -6239,13 +6328,13 @@
           (S.admin && p.status === 'waiting') ? h('a', {
             class: 'btn sm solid', href: `#/write/promise-${p.id}`,
             onclick: onConvert ? async e => { e.preventDefault(); await pending; onConvert(p.id); } : null
-          }, '세션 전환') : null,
+          }, L('세션 전환')) : null,
           (S.admin && p.linked_entry_id > 0) ? h('a', {
             class: 'btn sm', href: `#/edit/${p.linked_entry_id}`,
             onclick: onOpenEdit ? e => { e.preventDefault(); onOpenEdit(p.linked_entry_id); } : null
-          }, '세션 편집') : null,
+          }, L('세션 편집')) : null,
           S.admin ? btn('삭제', async () => {
-            if (!await askSession(`공수표 “${p.title}”을 삭제할까요?`)) return;
+            if (!await askSession(L`공수표 “${p.title}”을 삭제할까요?`)) return;
             try {
               await api('session-record_promise_delete', { method: 'POST', json: { id: p.id } });
               toast('삭제했어요.');
@@ -6290,7 +6379,7 @@
 
     if (!filtered.length) {
       rows.push(h('tr', null, h('td', { colspan: String(rowKeys.length), class: 'sr-table-empty dim' },
-        allPromises.length ? '조건에 맞는 공수표가 없어요.' : '등록된 공수표가 없어요. 위 입력 줄에 제목을 적어 바로 추가하거나 상단 CSV 불러오기를 이용해 보세요.')));
+        allPromises.length ? L('조건에 맞는 공수표가 없어요.') : L('등록된 공수표가 없어요. 위 입력 줄에 제목을 적어 바로 추가하거나 상단 CSV 불러오기를 이용해 보세요.'))));
     }
 
     const setField = (key, val) => { promiseFilter[key] = val; onFilterChange(); };
@@ -6309,7 +6398,7 @@
           redraw();
         } catch (e) { toast(e.message, true); }
       }, {
-        hiddenBase: [...hiddenCols].map(key => ({ key, label: BASE_COL_LABELS.promises[key] })),
+        hiddenBase: [...hiddenCols].filter(key => !(GENERAL && key === 'role')).map(key => ({ key, label: BASE_COL_LABELS.promises[key] })),
         onShowBase: async key => {
           try { await setBaseColHidden(data, 'promises', key, false); redraw(); } catch (e) { toast(e.message, true); }
         }
@@ -6337,11 +6426,11 @@
               ]
             }
           }),
-          filterableTh('룰', {
+          filterableTh(L('룰'), {
             onHide: hideCol('rule', () => { promiseFilter.rule = ''; }),
             active: !!promiseFilter.rule,
             spec: {
-              title: '룰 필터', kind: 'chips', value: promiseFilter.rule, hasActive: !!promiseFilter.rule,
+              title: L('룰 필터'), kind: 'chips', value: promiseFilter.rule, hasActive: !!promiseFilter.rule,
               onReset: () => setField('rule', ''), onChange: v => setField('rule', v),
               adminFooter: () => {
                 if (!S.admin) return null;
@@ -6352,7 +6441,7 @@
                       closeActivePopover();
                       const rList = [...new Set([...(data.rules || []), ...rules])];
                       openChipColorModal({
-                        title: '룰',
+                        title: L('룰'),
                         items: rList.map(r => ({ key: chipKeyRule(r), label: r, cls: `sr-rule-chip tone-${ruleTone(r)}` })),
                         dataObj: data,
                         onSaved: () => onFilterChange()
@@ -6361,7 +6450,7 @@
                   }, '칩 색상'));
               },
               options: [
-                { value: '', label: '전체 룰', count: allPromises.length },
+                { value: '', label: L('전체 룰'), count: allPromises.length },
                 ...rules.map(r => ({
                   value: r, count: allPromises.filter(p => p.rule === r).length,
                   chip: { label: r, cls: `tone-${ruleTone(r)}`, color: getChipColor(chipKeyRule(r), data) }
@@ -6369,18 +6458,18 @@
               ]
             }
           }),
-          filterableTh('시나리오 제목', {
+          filterableTh(L('시나리오 제목'), {
             active: !!promiseFilter.title,
             spec: {
               title: '제목 검색', kind: 'text', value: promiseFilter.title, hasActive: !!promiseFilter.title,
               onReset: () => setField('title', ''), onChange: v => setField('title', v)
             }
           }),
-          filterableTh('함께할 멤버', {
+          filterableTh(L('함께할 멤버'), {
             onHide: hideCol('partner', () => { promiseFilter.partner = ''; }),
             active: !!promiseFilter.partner,
             spec: {
-              title: '멤버 검색', kind: 'text', value: promiseFilter.partner, hasActive: !!promiseFilter.partner,
+              title: L('멤버 검색'), kind: 'text', value: promiseFilter.partner, hasActive: !!promiseFilter.partner,
               onReset: () => setField('partner', ''), onChange: v => setField('partner', v)
             }
           }),
@@ -6399,17 +6488,17 @@
               ]
             }
           }),
-          filterableTh('약속일', {
+          filterableTh(L('약속일'), {
             onHide: hideCol('date', () => { if (!isCustomSort(promiseFilter.sort)) promiseFilter.sort = 'default'; }),
             active: promiseFilter.sort !== 'default',
             sortTag,
             spec: {
-              title: '약속일 정렬', kind: 'sort', value: promiseFilter.sort, hasActive: promiseFilter.sort !== 'default',
+              title: L('약속일 정렬'), kind: 'sort', value: promiseFilter.sort, hasActive: promiseFilter.sort !== 'default',
               onReset: () => setField('sort', 'default'), onChange: v => setField('sort', v),
               options: [
                 { value: 'default', label: '기본 순서 (핸들로 직접 정한 순서)' },
-                { value: 'date_desc', label: '약속일 최신순' },
-                { value: 'date_asc', label: '약속일 오래된순' },
+                { value: 'date_desc', label: L('약속일 최신순') },
+                { value: 'date_asc', label: L('약속일 오래된순') },
               ]
             }
           }),
@@ -6468,7 +6557,7 @@
         onSaved: async () => { closeModal(); await refreshInPlace(); },
         onDeleted: async () => { closeModal(); await refreshInPlace(); }
       });
-      if (formNode) openModal({ title: entryId ? '세션 기록 수정' : '새 세션 기록', bodyNode: formNode });
+      if (formNode) openModal({ title: entryId ? L('세션 기록 수정') : L('새 세션 기록'), bodyNode: formNode });
     };
 
     const drawSettings = () => {
@@ -6508,10 +6597,10 @@
       },
       canExport: promises.length > 0,
       onExport: () => exportCSV(`session-promises-${BOARD}.csv`,
-        ['상태', '룰', '시나리오 제목', '함께할 멤버', '예정 역할', '약속일', '시나리오 링크', '메모', ...scopeColumns(data, 'promises').map(c => c.name)],
+        ['상태', L('룰'), L('시나리오 제목'), L('함께할 멤버'), ...(GENERAL ? [] : ['예정 역할']), L('약속일'), L('시나리오 링크'), '메모', ...scopeColumns(data, 'promises').map(c => c.name)],
         promises.map(p => [
           PROMISE_STATUS[p.status] || p.status,
-          p.rule, p.title, p.partner, ROLE_LABEL[p.role] || p.role, p.promised_at, p.scenario_url, p.note,
+          p.rule, p.title, p.partner, ...(GENERAL ? [] : [ROLE_LABEL[p.role] || p.role]), p.promised_at, p.scenario_url, p.note,
           ...scopeColumns(data, 'promises').map(c => formatCustomValue(c, p.custom && p.custom[c.id])),
         ])),
       canSettings: S.admin,
@@ -6528,16 +6617,16 @@
       const refresh = () => { drawActiveStrip(); drawList(); };
       const tags = [];
       if (promiseFilter.status) tags.push({ label: '상태', value: PROMISE_STATUS[promiseFilter.status] || promiseFilter.status, onRemove: () => { promiseFilter.status = ''; refresh(); } });
-      if (promiseFilter.rule) tags.push({ label: '룰', value: promiseFilter.rule, onRemove: () => { promiseFilter.rule = ''; refresh(); } });
+      if (promiseFilter.rule) tags.push({ label: L('룰'), value: promiseFilter.rule, onRemove: () => { promiseFilter.rule = ''; refresh(); } });
       if (promiseFilter.title) tags.push({ label: '제목', value: promiseFilter.title, onRemove: () => { promiseFilter.title = ''; refresh(); } });
-      if (promiseFilter.partner) tags.push({ label: '멤버', value: promiseFilter.partner, onRemove: () => { promiseFilter.partner = ''; refresh(); } });
+      if (promiseFilter.partner) tags.push({ label: L('멤버'), value: promiseFilter.partner, onRemove: () => { promiseFilter.partner = ''; refresh(); } });
       if (promiseFilter.role) tags.push({ label: '역할', value: ROLE_LABEL[promiseFilter.role] || '미정', onRemove: () => { promiseFilter.role = ''; refresh(); } });
       if (promiseFilter.note) tags.push({ label: '메모', value: promiseFilter.note, onRemove: () => { promiseFilter.note = ''; refresh(); } });
       if (promiseFilter.link) tags.push({ label: '링크', value: promiseFilter.link, onRemove: () => { promiseFilter.link = ''; refresh(); } });
       tags.push(...customFilterTags(scopeColumns(data, 'promises'), promiseFilter, refresh));
       if (promiseFilter.sort !== 'default') {
         const sLbl = customSortLabel(scopeColumns(data, 'promises'), promiseFilter.sort)
-          || (promiseFilter.sort === 'date_asc' ? '약속일 오래된순' : '약속일 최신순');
+          || (promiseFilter.sort === 'date_asc' ? L('약속일 오래된순') : L('약속일 최신순'));
         tags.push({ label: '정렬', value: sLbl, onRemove: () => { promiseFilter.sort = 'default'; refresh(); } });
       }
       const strip = renderActiveFilterStrip(tags, () => { resetPromiseFilters(); refresh(); });
@@ -6665,8 +6754,8 @@
     };
 
     const ruleListId = 'sr-ed-rules';
-    const titleIn = h('input', { class: 'sr-in sr-title-in', type: 'text', maxlength: '200', required: true, value: entry.title, placeholder: '시나리오 제목을 입력하세요' });
-    const ruleIn = rulePickField(data, entry.rule, { emptyLabel: '룰 선택' });
+    const titleIn = h('input', { class: 'sr-in sr-title-in', type: 'text', maxlength: '200', required: true, value: entry.title, placeholder: L('시나리오 제목을 입력하세요') });
+    const ruleIn = rulePickField(data, entry.rule, { emptyLabel: L('룰 선택') });
     const statusSel = h('select', { class: 'sr-in' },
       ['done', 'playing', 'planned', 'dropped'].map(s => h('option', { value: s, selected: entry.status === s }, STATUS_LABEL[s])));
     const spoilerChk = h('input', { type: 'checkbox', checked: !!entry.spoiler });
@@ -6924,18 +7013,18 @@
 
     drawRounds();
 
-    const submitBtn = h('button', { class: 'btn solid', type: 'submit' }, entry.id ? '수정 저장' : '세션 저장');
+    const submitBtn = h('button', { class: 'btn solid', type: 'submit' }, entry.id ? '수정 저장' : L('세션 저장'));
     const cancelHref = sourcePromise ? '#/promises' : '#/';
     const cancelNode = (isModal && onClose)
       ? btn('취소', onClose, '')
       : h('a', { class: 'btn', href: cancelHref }, '취소');
     const delBtn = entry.id ? btn('삭제', async () => {
-      if (!await askSession(`“${entry.display_title || entry.title}” 세션 기록을 삭제할까요?\n연동된 캘린더 일정도 함께 삭제됩니다.`)) return;
+      if (!await askSession(L`“${entry.display_title || entry.title}” 세션 기록을 삭제할까요?\n연동된 캘린더 일정도 함께 삭제됩니다.`)) return;
       delBtn.disabled = true;
       try {
         await api('session-record_delete', { method: 'POST', json: { id: entry.id } });
         await load(true);
-        toast('세션 기록을 삭제했어요.');
+        toast(L('세션 기록을 삭제했어요.'));
         if (onDeleted) await onDeleted();
         else location.hash = '#/';
       } catch (e) { toast(e.message, true); delBtn.disabled = false; }
@@ -6946,7 +7035,7 @@
       onsubmit: async e => {
         e.preventDefault();
         const t = titleIn.value.trim();
-        if (!t) { toast('시나리오 제목을 입력해 주세요.', true); titleIn.focus(); return; }
+        if (!t) { toast(L('시나리오 제목을 입력해 주세요.'), true); titleIn.focus(); return; }
         const calIdNum = calSyncChk.checked ? (Number(calTargetSel.value) || 0) : 0;
         if (calSyncChk.checked && calIdNum <= 0) {
           toast('연동할 캘린더를 선택하거나 캘린더 연동 체크를 해제해 주세요.', true);
@@ -6975,7 +7064,7 @@
           };
           const saved = (await api('session-record_save', { method: 'POST', json: payload })).data;
           await load(true);
-          toast('세션 기록을 저장했어요.');
+          toast(L('세션 기록을 저장했어요.'));
           if (onSaved) await onSaved(saved);
           else location.hash = '#/';
         } catch (err) { toast(err.message, true); submitBtn.disabled = false; }
@@ -6984,16 +7073,16 @@
     ruleDatalist(data.rules || [], ruleListId),
     ...customLists,
     sourcePromise
-      ? h('div', { class: 'sr-convert-banner' }, `공수표 「${sourcePromise.title}」에서 세션 기록으로 전환 중 — 저장하면 공수표가 자동으로 청산 완료 처리됩니다.`)
+      ? h('div', { class: 'sr-convert-banner' }, L`공수표 「${sourcePromise.title}」에서 세션 기록으로 전환 중 — 저장하면 공수표가 자동으로 청산 완료 처리됩니다.`)
       : null,
-    isModal ? null : h('h2', { class: 'sr-ed-title' }, entry.id ? '세션 기록 수정' : '새 세션 기록'),
+    isModal ? null : h('h2', { class: 'sr-ed-title' }, entry.id ? L('세션 기록 수정') : L('새 세션 기록')),
     h('fieldset', { class: 'sr-sec-f' },
       h('legend', null, '기본 정보'),
-      h('label', { class: 'sr-field' }, h('span', null, '시나리오 제목 ', h('span', { class: 'sr-req', 'aria-hidden': 'true' }, '*')), titleIn),
+      h('label', { class: 'sr-field' }, h('span', null, L('시나리오 제목 '), h('span', { class: 'sr-req', 'aria-hidden': 'true' }, '*')), titleIn),
       h('div', { class: 'sr-ed-grid2' },
-        h('div', { class: 'sr-field' }, h('span', null, '룰'), ruleIn.node),
+        h('div', { class: 'sr-field' }, h('span', null, L('룰')), ruleIn.node),
         h('label', { class: 'sr-field' }, h('span', null, '상태'), statusSel)),
-      h('div', { class: 'sr-field' }, h('span', null, '세션 · 캘린더 색상'), paletteWrap),
+      h('div', { class: 'sr-field' }, h('span', null, L('세션 · 캘린더 색상')), paletteWrap),
       h('label', { class: 'sr-check' }, spoilerChk, '제목 스포일러 · 제목만 ■로 가려요. [비밀]처럼 표시하면 해당 부분만 가려요. (최대 9칸)')),
     customFieldNodes.length
       ? h('fieldset', { class: 'sr-sec-f' },
@@ -7001,7 +7090,7 @@
         h('div', { class: 'sr-ed-grid2' }, customFieldNodes))
       : null,
     h('fieldset', { class: 'sr-sec-f' },
-      h('legend', null, '진행 날짜 · 시간 · 캘린더 연동'),
+      h('legend', null, L('진행 날짜 · 시간 · 캘린더 연동')),
       h('div', { class: 'sr-rounds-bar' }, addRoundBtn, importCalBtn),
       pickerHost,
       roundsList,
@@ -7010,7 +7099,7 @@
         h('label', { class: 'sr-check-inline' }, manualMinChk, '총 시간 직접 입력'),
         manualBox),
       h('div', { class: 'sr-calsync-row' },
-        h('label', { class: 'sr-check-inline' }, calSyncChk, '캘린더에 세션 일정 자동 등록/수정'),
+        h('label', { class: 'sr-check-inline' }, calSyncChk, L('캘린더에 세션 일정 자동 등록/수정')),
         calTargetSel)),
     h('label', { class: 'sr-field' }, h('span', null, '메모'), noteIn),
     h('div', { class: 'sr-ed-acts' },
@@ -7022,7 +7111,7 @@
   }
 
   async function showEditor(id, promiseId = 0) {
-    if (!S.admin) throw new Error('관리자만 세션 기록을 작성·수정할 수 있어요.');
+    if (!S.admin) throw new Error(L('관리자만 세션 기록을 작성·수정할 수 있어요.'));
     view.replaceChildren(h('p', { class: 'dim' }, '에디터를 준비하는 중…'));
     let data = await load(false);
     if (id > 0 && !(data.entries || []).find(e => e.id === id)) {
@@ -7031,7 +7120,7 @@
     const form = buildEditorForm(id, promiseId, data, { isModal: false });
     if (!form) {
       view.replaceChildren(skinRoot(data,
-        h('p', { class: 'dim empty' }, '수정할 세션 기록을 찾을 수 없어요.'),
+        h('p', { class: 'dim empty' }, L('수정할 세션 기록을 찾을 수 없어요.')),
         h('a', { class: 'btn', href: '#/' }, icon(SVG.back), '목록으로')));
       return;
     }
@@ -7044,7 +7133,7 @@
     const h1 = document.querySelector('.head h1');
     if (h1 && S.board.title) h1.textContent = S.board.title;
     const crumb = document.querySelector('.crumb');
-    if (crumb) crumb.textContent = S.board.label || 'SESSION RECORD';
+    if (crumb) crumb.textContent = S.board.label || L('SESSION RECORD');
   }
 
   async function route(a, b) {
@@ -7053,6 +7142,7 @@
     clearHeaderActions();
     if (Array.isArray(cleanups)) cleanups.push(closeActivePopover, closeModal, clearHeaderActions);
     syncPageHead();
+    syncWriteLabel();
     if (a === 'promises') await showPromises();
     else if (a === 'entry' || a === 'edit') { showSettings = false; await showEntries('', Number(b) || 0); }
     else if (a === 'write') {
@@ -7063,6 +7153,21 @@
     else await showEntries();
   }
 
-  syncPageHead();
-  window.NHSessionRecord = { route };
+  return { route };
+};
+
+let skin = null;
+async function route(a, b) {
+  if (!skin) {
+    const { data } = await boardApi('session-record_list');
+    skin ??= createSkin(data, restart);
+  }
+  await skin.route(a, b);
+}
+async function restart() {
+  skin = null;
+  const [, a, b] = location.hash.split('/');
+  await route(a, b);
+}
+window.NHSessionRecord = { route };
 })();

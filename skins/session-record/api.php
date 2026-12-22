@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 if (!defined('NH_SKIN_API')) { http_response_code(404); exit; }
 
+const SR_MODES = ['trpg', 'general'];
 const SR_STATUSES = ['planned', 'playing', 'done', 'dropped'];
 const SR_ROLES = ['', 'pl', 'gm', 'both'];
 const SR_PROMISE_ROLES = ['undecided', 'pl', 'gm', 'both'];
@@ -615,10 +616,16 @@ function session_record_widths($raw, array $columns, array $promiseColumns = [])
     return $out;
 }
 
+function session_record_mode($raw): string
+{
+    return in_array($raw, SR_MODES, true) ? $raw : 'trpg';
+}
+
 function session_record_settings(PDO $pdo, int $boardId): array
 {
     $dashDefaults = session_record_default_dashboard();
     $defaults = [
+        'mode' => 'trpg',
         'cal_board_id' => 0,
         'cal_sync_default' => true,
         'dashboard' => $dashDefaults,
@@ -651,6 +658,7 @@ function session_record_settings(PDO $pdo, int $boardId): array
     $promiseColumns = session_record_sanitize_columns($v['promise_columns'] ?? []);
     $chipColors = session_record_sanitize_chip_colors($v['chip_colors'] ?? []);
     return [
+        'mode' => session_record_mode($v['mode'] ?? 'trpg'),
         'cal_board_id' => max(0, (int) ($v['cal_board_id'] ?? 0)),
         'cal_sync_default' => !array_key_exists('cal_sync_default', $v) || !empty($v['cal_sync_default']),
         'dashboard' => $dash,
@@ -883,7 +891,7 @@ function session_record_sync_calendar(
                 $hasPartial = (bool) preg_match('/\[[^\[\]]+\]/u', (string) $entryData['title']);
                 $baseTitle = $hasPartial
                     ? ($rulePrefix . session_record_mask_title((string) $entryData['title']) . $suffix)
-                    : ($rulePrefix . '스포일러 세션');
+                    : ($rulePrefix . (session_record_settings($pdo, (int) $board['id'])['mode'] === 'general' ? '스포일러 기록' : '스포일러 세션'));
             } else {
                 $baseTitle = $rulePrefix . session_record_display_title((string) $entryData['title']) . $suffix;
             }
@@ -1517,6 +1525,7 @@ function session_record_settings_save(): void
         : session_record_sanitize_dash_style($cur['dashboard_style'] ?? 'editorial');
 
     $settings = [
+        'mode' => session_record_mode($in['mode'] ?? $cur['mode']),
         'cal_board_id' => $calBoardId,
         'cal_sync_default' => $calSyncDefault,
         'dashboard' => $dash,
