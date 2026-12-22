@@ -1,0 +1,8 @@
+{
+  "label": "세션 기록",
+  "type": "board",
+  "global": "NHSessionRecord",
+  "version": "49",
+  "write_label": "+ 세션 기록",
+  "manage_on_board": true
+}
