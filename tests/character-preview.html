@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>캐릭터 스킨 미리보기 (WAKKU HOME)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="../skins/character/character.css">
+<style>
+  :root {
+    --line: rgba(176, 196, 240, .18);
+    --bg: #0b1020;
+    --ink: #eef2ff;
+    --dim: #96a5c7;
+    --pt: #67e8f9;
+    --pt2: #7aa5ff;
+    --pbg: rgba(16, 22, 42, .84);
+    --pnk: #f1f5ff;
+  }
+  html.mono {
+    --line: rgba(17, 17, 17, .14);
+    --bg: #f4f3ef;
+    --pt: #2748b8;
+    --ink: #18181b;
+    --dim: #68686f;
+    --pt2: #2748b8;
+    --pbg: #ffffff;
+    --pnk: #18181b;
+    background: #f4f3ef;
+    color: #18181b;
+  }
+  body {
+    margin: 0;
+    padding: 24px;
+    background: #0b1020;
+    color: var(--ink);
+    font: 14px/1.5 'Pretendard Variable', Pretendard, sans-serif;
+  }
+  html.mono body { background: #f4f3ef; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .pv-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--line);
+  }
+  .pv-bar h1 { margin: 0; font-size: 19px; font-weight: 750; letter-spacing: -.02em; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px;
+    background: transparent; color: var(--ink); text-decoration: none;
+    font: 600 13px/1.2 'Pretendard Variable', Pretendard, sans-serif; cursor: pointer;
+  }
+  .btn.sm { padding: 4px 10px; font-size: 12px; }
+  .btn.solid { background: var(--pt2); border-color: var(--pt2); color: #fff; }
+  .btn.danger { color: #f87171; border-color: rgba(248, 113, 113, .4); }
+  .paper { background: var(--pbg); border: 1px solid var(--line); border-radius: 10px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    background: #1e293b; color: #fff; padding: 9px 16px; border-radius: 999px;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 10000;
+  }
+  .toast.on { opacity: 1; }
+  .toast.bad { background: #b91c1c; }
+</style>
+</head>
+<body data-skin="character">
+<div class="wrap">
+  <div class="pv-bar">
+    <h1>캐릭터 스킨 미리보기 (룰 관리 · 리스트 스킨 9종 · 두상/SD 쇼케이스)</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn sm" id="toggle-theme">라이트/다크 전환</button>
+      <a class="btn sm solid" href="#/write">+ 캐릭터 등록</a>
+      <a class="btn sm" href="#/presets">양식 프리셋 관리</a>
+    </div>
+  </div>
+  <section id="view"></section>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+  const view = document.getElementById('view');
+  const toastEl = document.getElementById('toast');
+  const S = { admin: true };
+  let cleanups = [];
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') e.className = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+    return e;
+  }
+  const btn = (label, onclick, cls = '') => h('button', { type: 'button', class: 'btn ' + cls, onclick }, label);
+  function toast(msg, bad) {
+    toastEl.textContent = msg;
+    toastEl.className = 'toast on' + (bad ? ' bad' : '');
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => toastEl.classList.remove('on'), 2800);
+  }
+  // 본체(board.js)에 있는 도우미. 글쓰기 에디터(NHRich)는 본체에만 있어서 프로필 본문 편집은 실제 사이트에서만 돼요
+  const QUILL = 'https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/';
+  const loadCss = href => new Promise((ok, no) => document.head.append(h('link', { rel: 'stylesheet', href, onload: ok, onerror: no })));
+  const pickImage = async () => null;
+  const NHFilePicker = {
+    choose(accept) {
+      return new Promise(resolve => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = accept || '*/*';
+        inp.onchange = () => resolve([...inp.files]);
+        inp.click();
+      });
+    }
+  };
+  const uploadFile = async () => { throw new Error('로컬 미리보기에서는 파일 업로드 대신 외부 URL 또는 단색 채움을 사용해 주세요.'); };
+
+  const sampleSheet = {
+    version: 1,
+    source: 'xlsx',
+    theme: { bg: '#FFFFFF', fg: '#1F2937', borderColor: '#CBD5E1', fontFamily: "'Pretendard Variable', sans-serif", fontSize: 12 },
+    tabs: [{
+      name: '캐릭터 시트',
+      origName: '캐릭터 시트',
+      origIndex: 0,
+      rows: 5,
+      cols: 4,
+      colWidths: [96, 150, 96, 150],
+      rowHeights: [34, 28, 28, 28, 56],
+      hiddenRows: [],
+      hiddenCols: [],
+      merges: [{ r: 0, c: 0, rs: 1, cs: 4 }, { r: 4, c: 1, rs: 1, cs: 3 }],
+      cells: {
+        '0,0': { v: '캐릭터 프로필 카드', o: [0,0,0], ov: '캐릭터 프로필 카드', role: 'fixed', s: { bg: '#1E293B', fg: '#FFFFFF', b: true, fs: 15, ha: 'center', va: 'middle' } },
+        '1,0': { v: '이름', o: [0,1,0], ov: '이름', role: 'fixed', s: { bg: '#F1F5F9', b: true, ha: 'center' } },
+        '1,1': { v: '유하린', o: [0,1,1], ov: '유하린', role: 'data' },
+        '1,2': { v: '직업', o: [0,1,2], ov: '직업', role: 'fixed', s: { bg: '#F1F5F9', b: true, ha: 'center' } },
+        '1,3': { v: '사서', o: [0,1,3], ov: '사서', role: 'data' },
+        '2,0': { v: 'STR', o: [0,2,0], ov: 'STR', role: 'fixed', s: { bg: '#EEF2FF', b: true, ha: 'center' } },
+        '2,1': { v: '45', o: [0,2,1], ov: '45', role: 'data', s: { ha: 'center' } },
+        '2,2': { v: 'INT', o: [0,2,2], ov: 'INT', role: 'fixed', s: { bg: '#EEF2FF', b: true, ha: 'center' } },
+        '2,3': { v: '80', o: [0,2,3], ov: '80', role: 'data', s: { ha: 'center' } },
+        '3,0': { v: 'SAN', o: [0,3,0], ov: 'SAN', role: 'fixed', s: { bg: '#FEF3C7', b: true, ha: 'center' } },
+        '3,1': { v: '75', o: [0,3,1], ov: '75', role: 'data', s: { ha: 'center' } },
+        '3,2': { v: 'HP', o: [0,3,2], ov: 'HP', role: 'fixed', s: { bg: '#FEE2E2', b: true, ha: 'center' } },
+        '3,3': { v: '11', o: [0,3,3], ov: '11', role: 'data', s: { ha: 'center' } },
+        '4,0': { v: '한줄 메모', o: [0,4,0], ov: '한줄 메모', role: 'fixed', s: { bg: '#F1F5F9', b: true, ha: 'center', va: 'middle' } },
+        '4,1': { v: '오래된 문헌을 찾는 것이 취미.', o: [0,4,1], ov: '오래된 문헌을 찾는 것이 취미.', role: 'data', s: { wrap: true, va: 'middle' } },
+      }
+    }]
+  };
+
+  let nextCharId = 5;
+  let nextPresetId = 2;
+  let nextRuleId = 3;
+  let skinSettings = { list_style: 'archive', group_by_rule: true };
+  let rules = [
+    { id: 1, name: '샘플 룰 A', position: 1 },
+    { id: 2, name: '샘플 룰 B', position: 2 },
+  ];
+  const presets = [{ id: 1, name: '기본 탐사자 시트', rule: '샘플 룰 A', description: '기본 네이비 헤더 양식', template: JSON.parse(JSON.stringify(sampleSheet)), updated_at: '2026-12-22 11:00:00' }];
+  const chars = [
+    { id: 1, name: '유하린', subtitle: '국립도서관 사서', rule: '샘플 룰 A', tagline: '조용하지만 호기심이 강한 탐사자. 오래된 기록을 정리하는 일을 맡고 있다.', tags: '사서, 생존', quotes: '쉿, 여긴 도서관이에요.\n그 책은 아직 읽지 마세요.\n…방금 뒤에서 소리 나지 않았어요?', bust_image: '', sd_image: '', bust_color: '#3B82F6', sd_color: '#93C5FD', profile_memo: '기본 단색 카드 + 업로드 시트 예시입니다.\n상세 탭에서 시트를 자유 편집하거나 프리셋으로 저장해 보세요.', sheet_mode: 'upload', google_sheet_url: '', google_sheet_height: 760, preset_id: 1, sheet: JSON.parse(JSON.stringify(sampleSheet)), sort_order: 0, views: 12, created_at: '2026-12-22 10:00:00', updated_at: '2026-12-22 10:00:00' },
+    { id: 2, name: '서도윤', subtitle: '사설 탐정', rule: '샘플 룰 A', tagline: '커피 없이는 사건을 못 푸는 타입. 의뢰는 가리지 않지만 야근은 질색.', tags: '탐정, 전투', bust_image: '', sd_image: '', bust_color: '#475569', sd_color: '#94A3B8', profile_memo: '구글 시트 연동 예시입니다.', sheet_mode: 'google', google_sheet_url: 'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0', google_sheet_height: 600, preset_id: 0, sheet: null, sort_order: 0, views: 8, created_at: '2026-12-22 09:00:00', updated_at: '2026-12-22 09:00:00' },
+    { id: 3, name: '연이서', subtitle: '야간 경비원', rule: '샘플 룰 B', tagline: '비밀을 끝까지 숨기는 편. 밤마다 건물 복도를 순찰한다.', tags: '괴이, 조사', bust_image: '', sd_image: '', bust_color: '#A855F7', sd_color: '#C4B5FD', profile_memo: '시트가 아직 없는 단색 캐릭터 예시입니다.', sheet_mode: 'none', google_sheet_url: '', google_sheet_height: 760, preset_id: 0, sheet: null, sort_order: 0, views: 3, created_at: '2026-12-22 08:00:00', updated_at: '2026-12-22 08:00:00' },
+    { id: 4, name: '한지우', subtitle: '기록관 보조', rule: '샘플 룰 B', tagline: '꼼꼼한 메모 습관이 강점. 잃어버린 조각을 맞추는 것을 좋아한다.', tags: '기록, 지원', bust_image: '', sd_image: '', bust_color: '#14B8A6', sd_color: '#99F6E4', profile_memo: '단색 예시 캐릭터입니다.', sheet_mode: 'none', google_sheet_url: '', google_sheet_height: 760, preset_id: 0, sheet: null, sort_order: 0, views: 5, created_at: '2026-12-22 07:00:00', updated_at: '2026-12-22 07:00:00' },
+  ];
+
+  const rulesWithCount = () => rules.slice().sort((a, b) => a.position - b.position || a.id - b.id).map(r => ({
+    ...r,
+    count: chars.filter(c => c.rule === r.name).length,
+  }));
+  const ensureRule = name => {
+    const clean = (name || '').trim();
+    if (!clean || rules.some(r => r.name === clean)) return false;
+    rules.push({ id: nextRuleId++, name: clean, position: rules.length + 1 });
+    return true;
+  };
+
+  // 서버처럼 값만 저장(sheet_values)과 통째 저장(sheet) 중 하나만 남겨요
+  const storedSheet = json => (json.sheet_values ? { sheet: null } : 'sheet' in json ? { sheet_values: null } : {});
+  async function api(route, { method = 'GET', json, query = '' } = {}) {
+    const params = new URLSearchParams(query.replace(/^&/, ''));
+    if (route === 'character_list') {
+      const entries = chars.map(c => {
+        const p = presets.find(x => x.id === c.preset_id);
+        return { ...c, sheet: undefined, preset_name: p ? p.name : '' };
+      });
+      return { success: true, data: { entries, rules: rulesWithCount(), uncategorized_count: chars.filter(c => !c.rule).length, presets: presets.map(({ template, ...rest }) => rest), settings: { ...skinSettings } } };
+    }
+    if (route === 'character_rules') return { success: true, data: rulesWithCount() };
+    if (route === 'character_rule_save') {
+      if (Array.isArray(json.order)) {
+        json.order.forEach((rid, idx) => { const r = rules.find(x => x.id === rid); if (r) r.position = idx + 1; });
+        return { success: true, data: { rules: rulesWithCount() } };
+      }
+      if (Array.isArray(json.names)) {
+        let added = 0;
+        json.names.forEach(n => { if (ensureRule(n)) added++; });
+        return { success: true, data: { added, rules: rulesWithCount() } };
+      }
+      if (json.id) {
+        const r = rules.find(x => x.id === json.id);
+        if (!r) throw new Error('룰을 찾을 수 없어요.');
+        const old = r.name;
+        r.name = json.name.trim();
+        chars.forEach(c => { if (c.rule === old) c.rule = r.name; });
+        presets.forEach(p => { if (p.rule === old) p.rule = r.name; });
+        return { success: true, data: { rules: rulesWithCount() } };
+      }
+      return { success: true, data: { added: ensureRule(json.name) ? 1 : 0, rules: rulesWithCount() } };
+    }
+    if (route === 'character_rule_delete') {
+      const idx = rules.findIndex(x => x.id === json.id);
+      if (idx < 0) throw new Error('룰을 찾을 수 없어요.');
+      const name = rules[idx].name;
+      rules.splice(idx, 1);
+      chars.forEach(c => { if (c.rule === name) c.rule = ''; });
+      presets.forEach(p => { if (p.rule === name) p.rule = ''; });
+      return { success: true, data: { rules: rulesWithCount() } };
+    }
+    if (route === 'character_settings_save') {
+      skinSettings = { list_style: json.list_style, group_by_rule: !!json.group_by_rule, char_accent: json.char_accent, hover_fx: json.hover_fx, per_row: json.per_row, per_row_mobile: json.per_row_mobile, show: { ...json.show } };
+      return { success: true, data: { settings: { ...skinSettings } } };
+    }
+    if (route === 'character_entry') {
+      const c = chars.find(x => x.id === Number(params.get('id')));
+      if (!c) throw new Error('캐릭터를 찾을 수 없어요.');
+      const p = presets.find(x => x.id === c.preset_id);
+      return { success: true, data: JSON.parse(JSON.stringify({ ...c, preset_name: p ? p.name : '', template: c.sheet_values && p ? p.template : null })) };
+    }
+    if (route === 'character_save') {
+      if (json.rule) ensureRule(json.rule);
+      if (json.id) {
+        Object.assign(chars.find(x => x.id === json.id), json, storedSheet(json));
+        return { success: true, data: { id: json.id } };
+      }
+      const id = nextCharId++;
+      chars.unshift({ ...json, id, views: 0, created_at: '2026-12-22 12:00:00', updated_at: '2026-12-22 12:00:00' });
+      return { success: true, data: { id } };
+    }
+    if (route === 'character_profile_save') {
+      const { id, ...profile } = json;
+      Object.assign(chars.find(x => x.id === id), profile);
+      return { success: true, data: profile };
+    }
+    if (route === 'character_trpg_logs') {
+      const c = chars.find(x => x.id === Number(params.get('id')));
+      return { success: true, data: { names: [c.name], logs: [{ id: 1, title: '예시 세션', synopsis: '실제 사이트에서는 TRPG 게시판의 글이 나와요.', rule: c.rule, date: '2026-12-01', thumb: '', url: '#/char/' + c.id }] } };
+    }
+    if (route === 'character_tabs_save') {
+      chars.find(x => x.id === json.id).tabs = JSON.parse(JSON.stringify(json.tabs));
+      return { success: true, data: { tabs: json.tabs } };
+    }
+    if (route === 'character_sheet_save') {
+      Object.assign(chars.find(x => x.id === json.id), json, storedSheet(json));
+      return { success: true, data: { id: json.id } };
+    }
+    if (route === 'character_order_save') {
+      chars.forEach(c => { c.sort_order = json.ids.indexOf(c.id) + 1; });
+      return { success: true, data: { ids: json.ids } };
+    }
+    if (route === 'character_delete') {
+      const idx = chars.findIndex(x => x.id === json.id);
+      if (idx >= 0) chars.splice(idx, 1);
+      return { success: true, data: null };
+    }
+    if (route === 'character_presets') return { success: true, data: JSON.parse(JSON.stringify(presets.map(({ template, ...rest }) => ({ ...rest, used: chars.filter(c => c.sheet_values && c.preset_id === rest.id).length, ...(params.get('full') ? { template } : {}) })))) };
+    if (route === 'character_preset') return { success: true, data: JSON.parse(JSON.stringify(presets.find(x => x.id === Number(params.get('id'))))) };
+    if (route === 'character_preset_save') {
+      if (json.rule) ensureRule(json.rule);
+      if (json.id) {
+        Object.assign(presets.find(x => x.id === json.id), json, { updated_at: '2026-12-22 12:00:00' });
+        return { success: true, data: { id: json.id } };
+      }
+      const id = nextPresetId++;
+      presets.push({ ...json, id, updated_at: '2026-12-22 12:00:00' });
+      return { success: true, data: { id } };
+    }
+    if (route === 'character_preset_delete') {
+      const idx = presets.findIndex(x => x.id === json.id);
+      if (idx >= 0) presets.splice(idx, 1);
+      chars.forEach(c => { if (c.preset_id === json.id) c.preset_id = 0; });
+      return { success: true, data: null };
+    }
+    if (route === 'character_google_fetch') {
+      throw new Error('로컬 미리보기(정적 HTML)에서는 서버 프록시가 없어 구글 시트 직접 가져오기는 실제 사이트에서 동작해요.');
+    }
+    throw new Error('알 수 없는 요청: ' + route);
+  }
+</script>
+<script src="../skins/character/character.js"></script>
+<script>
+  async function runRoute() {
+    cleanups.forEach(f => f()); cleanups = [];
+    const [, a, b] = location.hash.split('/');
+    await window.NHCharacter.route(a, b);
+  }
+  addEventListener('hashchange', runRoute);
+  document.getElementById('toggle-theme').addEventListener('click', () => document.documentElement.classList.toggle('mono'));
+  runRoute();
+</script>
+</body>
+</html>
