@@ -80,3 +80,13 @@
 .clip-single .clip-image img {
   max-height: none;
 }
+
+@media (max-width: 740px) {
+  .clip-paste { margin-bottom: 14px; }
+  .clip-field.in { min-height: 40px; font-size: 16px; }
+  .clip-grid { gap: 10px; }
+  .clip-card-head { min-height: 34px; padding: 4px 10px; font-size: 11px; }
+  .clip-delete.btn { padding: 3px 7px; font-size: 10px; }
+  .clip-text { padding: 12px; font-size: 14px; line-height: 1.6; }
+  .clip-image img { max-height: 260px; }
+}
