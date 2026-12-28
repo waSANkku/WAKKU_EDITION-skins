@@ -2,6 +2,6 @@
   "label": "캐릭터",
   "type": "board",
   "global": "NHCharacter",
-  "version": "58",
+  "version": "71",
   "write_label": "+ 캐릭터 등록"
 }

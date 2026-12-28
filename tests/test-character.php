@@ -388,6 +388,12 @@ check($rich['profile_memo'] === '<h2>개요</h2><p>소개</p>', '에디터 본�
 call_api('save', ['id' => $tid, 'name' => '한서윤']);
 check(call_api('entry', [], ['id' => (string) $tid])['profile_memo'] === '<h2>개요</h2><p>소개</p>', '정보 수정해도 프로필 본문 유지');
 expect_fail(function () use ($tid) { call_api('profile_save', ['id' => $tid, 'profile_memo' => '<p>' . str_repeat('가', 20001) . '</p>']); }, '너무 긴 본문 거부');
+$named = call_api('profile_save', ['id' => $tid, 'name' => '한서윤', 'name_orig' => '韓瑞允', 'epithet' => ' 밤의 파수꾼 ', 'name_order' => 'orig,epithet,name']);
+check([$named['name_orig'], $named['epithet'], $named['name_order']] === ['韓瑞允', '밤의 파수꾼', 'orig,epithet,name'], '이름 · 이명 · 원문과 순서 저장');
+call_api('profile_save', ['id' => $tid, 'facts' => $facts]);
+check(call_api('entry', [], ['id' => (string) $tid])['epithet'] === '밤의 파수꾼', '보내지 않은 이름 칸은 그대로 유지');
+expect_fail(function () use ($tid) { call_api('profile_save', ['id' => $tid, 'name' => ' ']); }, '빈 이름 거부');
+expect_fail(function () use ($tid) { call_api('profile_save', ['id' => $tid, 'name_order' => 'name,name,orig']); }, '잘못된 이름 순서 거부');
 call_api('save', ['id' => $tid, 'name' => '한서윤', 'profile_memo' => '본문']);
 $entryOf = fn() => call_api('entry', [], ['id' => (string) $tid]);
 check($entryOf()['facts'] === [$facts[0]], '항목 없이 정보 수정해도 항목 유지');

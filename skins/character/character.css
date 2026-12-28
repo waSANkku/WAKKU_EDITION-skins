@@ -990,31 +990,58 @@ button.ch-hero-quote { min-height: 3em; }   /* 한마디 줄 수가 바뀌어도
 .ch-log .is-spoiler { filter: blur(5px); user-select: none; -webkit-user-select: none; }
 .ch-log-date { color: var(--ch-muted); font: 400 12px var(--ch-num); letter-spacing: .04em; white-space: nowrap; }
 
-/* ── 프로필 탭: 왼쪽 본문, 오른쪽 요약표. 편집 화면도 같은 배치예요 ── */
+/* ── 프로필 탭: 요약표가 위, 본문이 아래에 전체 폭 ── */
 .ch-wiki {
   --ch-on: var(--ch-base); --ch-on: oklch(from var(--ch-point) clamp(.16, (.66 - l) * 1000, .99) 0 0);
-  display: grid; grid-template-columns: minmax(0, 1fr) 280px; align-items: start; gap: 28px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px;
 }
 .ch-root .ch-wiki.paper { padding: 28px 30px; }
-.ch-wiki-box { grid-column: 2; border: 1px solid var(--ch-line-strong); border-radius: 2px; background: var(--ch-surface); }
+.ch-wiki-box { border: 1px solid var(--ch-line-strong); border-radius: 2px; background: var(--ch-surface); }
 .ch-wiki-name { display: grid; gap: 2px; padding: 11px 12px; background: var(--ch-point); color: var(--ch-on); text-align: center; overflow-wrap: anywhere; }
 .ch-wiki-name strong { font-size: 17px; font-weight: 800; letter-spacing: -.02em; }
 .ch-wiki-name span { font-size: 12px; opacity: .85; }
+.ch-wiki-name .ch-wiki-epithet { font-size: 12.5px; font-weight: 600; }
+.ch-wiki-name input { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 6px 8px; border: 1px dashed color-mix(in srgb, currentColor 45%, transparent); border-radius: 2px; outline: 0; background: transparent; color: inherit; font: 600 13px/1.4 var(--ch-sans); text-align: center; }
+.ch-wiki-name-view { display: grid; gap: 2px; padding-bottom: 6px; }
+.ch-name-rows { display: grid; gap: 4px; }
+.ch-name-row { display: flex; align-items: stretch; gap: 3px; }
+.ch-name-row [aria-label='이름'] { font-size: 15px; font-weight: 800; }
+.ch-name-move { flex: none; width: 24px; min-height: 32px; padding: 0; border: 0; border-radius: 2px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; font-size: 9px; cursor: pointer; }
+.ch-name-move:is(:hover, :focus-visible) { outline: 0; background: color-mix(in srgb, currentColor 30%, transparent); }
+.ch-name-move:disabled { opacity: .35; cursor: default; }
+.ch-wiki-name input::placeholder { color: inherit; font-weight: 400; opacity: .7; }
+.ch-wiki-name input:focus { border-style: solid; border-color: currentColor; background: color-mix(in srgb, currentColor 12%, transparent); }
 .ch-wiki-img { width: 100%; aspect-ratio: 1; }
 .ch-wiki-box dl { margin: 0; font-size: 13px; line-height: 1.5; }
 .ch-wiki-box dl > div { display: grid; grid-template-columns: 84px minmax(0, 1fr); border-top: 1px solid var(--ch-line); }
 .ch-wiki-box dt { padding: 7px 8px; background: color-mix(in srgb, var(--ch-point) 18%, var(--ch-surface)); font-weight: 700; text-align: center; overflow-wrap: anywhere; }
 .ch-wiki-box dd { margin: 0; padding: 7px 10px; overflow-wrap: anywhere; }
-.ch-wiki-hide { padding: 1px 8px; border: 0; border-radius: 2px; background: var(--ch-text); color: var(--ch-base); font: 600 11px/1.6 var(--ch-sans); cursor: pointer; }
-.ch-wiki-body { grid-column: 1; grid-row: 1; min-width: 0; }
+.ch-wiki-box .is-sp dt { color: color-mix(in srgb, currentColor 55%, transparent); background: color-mix(in srgb, var(--ch-point) 8%, var(--ch-surface)); }
+.ch-wiki-box .is-sp dd { color: var(--ch-muted); }
+.ch-fact-sp > summary { font-size: 12px; opacity: .75; cursor: pointer; }
+.ch-fact-sp > summary:is(:hover, :focus-visible) { opacity: 1; }
+/* 넓은 화면(보기 · 편집 같은 배치): 오른쪽에 세로 요약표, 왼쪽에 머리말과 목차, 아래에 전체 폭 본문 */
+@media (min-width: 601px) {
+  .ch-wiki.has-toc { grid-template-columns: minmax(0, 1fr) clamp(220px, 34%, 280px); }
+  .ch-wiki.has-toc > .ch-wiki-box { grid-column: 2; grid-row: 1; align-self: start; }
+  .ch-wiki.has-toc > .ch-wiki-side { grid-column: 1; grid-row: 1; }
+  .ch-wiki.has-toc > .ch-wiki-body { grid-column: 1 / -1; }
+  .ch-wiki.no-toc { display: flow-root; }
+  .ch-wiki.no-toc > .ch-wiki-box { position: relative; float: right; width: clamp(220px, 34%, 280px); margin: 0 0 20px 28px; }
+  .ch-wiki.no-toc .ch-wiki-text > :is(.nh-sp, [class*=ql-box], blockquote) { display: flow-root; }
+}
+.ch-wiki-side { min-width: 0; }
+.ch-wiki-side > .ch-wiki-toc { width: auto; margin: 0; }
+.ch-wiki-side > .ch-wiki-text + .ch-wiki-toc { margin-top: 14px; }
+.ch-wiki-body { min-width: 0; }
 .ch-wiki-tools { justify-content: flex-end; margin-bottom: 12px; }
-.ch-root .ch-wiki .ch-wiki-text { height: auto; padding: 0; overflow: visible; color: inherit; font: 400 15px/1.8 var(--ch-sans); overflow-wrap: anywhere; }
+.ch-root .ch-wiki .ch-wiki-text { height: auto; min-height: 0; padding: 0; overflow: visible; color: inherit; font: 400 15px/1.8 var(--ch-sans); overflow-wrap: anywhere; }
 .ch-root .ch-wiki .ch-wiki-text :is(h1, h2) { flex: 1; min-width: 0; margin: 0; font-size: 21px; font-weight: 800; line-height: 1.35; letter-spacing: -.02em; }
 .ch-root .ch-wiki .ch-wiki-text :is(h3, h4, h5, h6) { margin: 18px 0 6px; font-size: 16.5px; font-weight: 750; line-height: 1.4; }
 .ch-wiki-text img { max-width: 100%; height: auto; }
 .ch-wiki-toc { display: grid; justify-items: start; gap: 3px; width: fit-content; min-width: 200px; max-width: 100%; box-sizing: border-box; margin: 14px 0 22px; padding: 12px 18px 13px; border: 1px solid var(--ch-line-strong); border-radius: 2px; background: var(--ch-surface); white-space: normal; }
 .ch-wiki-toc:first-child { margin-top: 0; }
-.ch-wiki-toc strong { margin-bottom: 3px; font-size: 14px; }
+.ch-wiki-toc strong { margin-bottom: 3px; font-size: 14px; font-weight: 700; }
 .ch-wiki-toc button { padding: 1px 0; border: 0; background: none; color: var(--ch-text); font: 500 13.5px/1.6 var(--ch-sans); text-align: left; cursor: pointer; }
 .ch-wiki-toc button.is-sub { padding-left: 16px; }
 .ch-wiki-toc button:is(:hover, :focus-visible) { text-decoration: underline; }
@@ -1024,6 +1051,14 @@ button.ch-hero-quote { min-height: 3em; }   /* 한마디 줄 수가 바뀌어도
 .ch-wiki-sec > summary::-webkit-details-marker { display: none; }
 .ch-wiki-sec > summary::before { content: ''; flex: none; width: 7px; height: 7px; margin: 0 3px; border: solid var(--ch-muted); border-width: 0 2px 2px 0; rotate: -45deg; transition: rotate .15s; }
 .ch-wiki-sec[open] > summary::before { rotate: 45deg; }
+.ch-wiki-sec.is-sub { margin: 14px 0; }
+.ch-wiki-sec.is-sub > summary { margin-bottom: 4px; padding-bottom: 0; border-bottom: 0; }
+.ch-root .ch-wiki .ch-wiki-text .is-sub > summary :is(h3, h4, h5, h6) { flex: 1; min-width: 0; margin: 0; }
+.ch-wiki-sec.is-sub > summary::before { width: 5px; height: 5px; }
+.ch-wiki-sec.is-sp > summary { opacity: .5; }
+.ch-wiki-sec.is-sp > summary::after { content: '스포일러'; flex: none; font: 600 11.5px/1.4 var(--ch-sans); }
+.ch-wiki-sec.is-sp > summary:is(:hover, :focus-visible) { opacity: .85; }
+.ch-wiki-toc button.is-sp { opacity: .5; }
 .ch-wiki-sec > summary:focus-visible { outline: 2px solid var(--ch-accent); outline-offset: 2px; }
 .ch-wiki-text :is(summary, h3) { scroll-margin-top: 84px; }
 .ch-wiki-foot { margin: 26px 0 0; font-size: 12px; }
@@ -1048,6 +1083,19 @@ button.ch-hero-quote { min-height: 3em; }   /* 한마디 줄 수가 바뀌어도
 .ch-fact-rows .is-hidden textarea { text-decoration: underline dotted; text-underline-offset: 4px; }
 .ch-fact-add { display: block; width: 100%; padding: 10px; border: 0; border-top: 1px dashed var(--ch-line-strong); background: none; color: var(--ch-muted); font: 600 12.5px/1.3 var(--ch-sans); cursor: pointer; }
 .ch-fact-add:is(:hover, :focus-visible) { color: var(--ch-accent); outline: 0; background: var(--ch-accent-soft); }
+/* 본문 에디터: 제목·소제목을 보기 화면과 같은 모양(번호 + 밑줄)으로 보여줘요. 번호는 표시만 하고 글에는 저장되지 않아요 (wikiProfile의 번호 규칙과 같게) */
+.ch-root .ch-wiki-paper.paper { padding: 28px 30px; }
+.ch-root .ch-wiki-paper .ql-editor { padding: 18px 20px; font: 400 15px/1.8 var(--ch-sans); overflow-wrap: anywhere; }
+.ch-wiki-paper .ql-editor { counter-reset: ch-top ch-sub; }
+.ch-root .ch-wiki-paper .ql-editor :is(h1, h2) { margin: 26px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--ch-line-strong); font-size: 21px; font-weight: 800; line-height: 1.35; letter-spacing: -.02em; }
+.ch-root .ch-wiki-paper .ql-editor :is(h3, h4, h5, h6) { margin: 18px 0 6px; font-size: 16.5px; font-weight: 750; line-height: 1.4; }
+.ch-root .ch-wiki-paper .ql-editor > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.ch-wiki-paper .ql-editor > :is(h1, h2):not(:has(> br:only-child)) { counter-increment: ch-top; counter-set: ch-sub 0; }
+.ch-wiki-paper .ql-editor > :is(h3, h4, h5, h6):not(:has(> br:only-child)) { counter-increment: ch-sub; }
+.ch-wiki-paper .ql-editor > :is(h1, h2, h3, h4, h5, h6):not(:has(> br:only-child))::before { margin-right: 6px; color: color-mix(in oklab, var(--ch-point) 80%, var(--ch-text)); }
+.ch-wiki-paper .ql-editor > :is(h1, h2):not(:has(> br:only-child))::before { content: counter(ch-top) '.'; }
+.ch-wiki-paper .ql-editor > :is(h3, h4, h5, h6):not(:has(> br:only-child))::before { content: counter(ch-sub) '.'; }
+.ch-wiki-paper .ql-editor > :is(h1, h2):not(:has(> br:only-child)) ~ :is(h3, h4, h5, h6):not(:has(> br:only-child))::before { content: counter(ch-top) '.' counter(ch-sub) '.'; }
 /* 탭 설정 */
 .ch-chk-row.ch-order-name { flex-direction: row; justify-content: flex-start; margin-left: 0; font-size: 14px; }
 .ch-tab-set { margin-left: auto; font-size: 12px; font-weight: 600; }
@@ -1528,16 +1576,6 @@ button.ch-hero-quote { min-height: 3em; }   /* 한마디 줄 수가 바뀌어도
   .ch-detail-tabs > * { flex: none; }
   .ch-detail-tab { padding-inline: 12px; }
   .ch-editor { padding: 16px; }
-  /* 프로필: 요약표를 위로 */
-  .ch-wiki { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .ch-wiki-box, .ch-wiki-body { grid-column: 1; grid-row: auto; }
-  .ch-wiki-img { aspect-ratio: 4 / 3; }
-  .ch-root .ch-wiki.paper, .ch-wiki-paper.paper { padding: 18px 16px; }
-  .ch-root .ch-wiki .ch-wiki-text { font-size: 14.5px; }
-  .ch-root .ch-wiki .ch-wiki-text :is(h1, h2) { font-size: 18.5px; }
-  .ch-wiki-toc { width: auto; }
-  .ch-fact-btn { width: 32px; height: 40px; }
-  .ch-wiki-paper .ch-wiki-img { display: none; }   /* 편집할 때는 그림 대신 칸이 먼저 보이게 */
   /* TRPG 로그: 날짜를 제목 아래로 내리고 개요는 한 줄만 */
   .ch-log { grid-template-columns: 20px 88px minmax(0, 1fr); gap: 3px 10px; padding: 10px 8px; }
   .ch-log-no { grid-row: 1 / span 2; font-size: 16px; }
@@ -1570,9 +1608,6 @@ button.ch-hero-quote { min-height: 3em; }   /* 한마디 줄 수가 바뀌어도
   .ch-form-grid { grid-template-columns: 1fr 1fr; }
   .ch-portrait { grid-template-columns: minmax(0, 40fr) minmax(0, 60fr); min-height: 300px; }
   .ch-pt-stage { height: auto; }
-  .ch-wiki { grid-template-columns: minmax(0, 1fr) 230px; }
-  .ch-wiki-box { grid-column: 2; grid-row: 1; }
-  .ch-wiki-img { aspect-ratio: 1; }
   .ch-pt-side { margin-top: 0; padding: 14px 14px 14px 4px; }
   .ch-pt-grid { grid-template-columns: repeat(5, 1fr); }
   .ch-pt-edit { grid-template-columns: minmax(0, 260px) minmax(0, 1fr); }
@@ -1584,8 +1619,33 @@ button.ch-hero-quote { min-height: 3em; }   /* 한마디 줄 수가 바뀌어도
 }
 /* 낮은 창에서 라인업이 한 줄에 한 명이면 줄이 넓으니, 필기체를 넓은 줄 자리에 둬요 (SD에 가리지 않게) */
 @container (min-width: 721px) { .ch-grid.ch-grid-lineup .ch-codex-ruby { --ch-ruby-room: 17cqw; right: 150px; } }
+/* 프로필의 휴대폰 배치: 요약표를 위로. 스킨의 다른 화면(760px)보다 좁을 때만 바꿔요 */
+@media (max-width: 600px), (orientation: landscape) and (max-height: 500px) {
+  .ch-wiki { gap: 18px; }
+  .ch-wiki-img { aspect-ratio: 4 / 3; }
+  .ch-root :is(.ch-wiki, .ch-wiki-paper).paper { padding: 18px 16px; }
+  .ch-root .ch-wiki .ch-wiki-text { font-size: 14.5px; }
+  .ch-root .ch-wiki .ch-wiki-text :is(h1, h2) { font-size: 18.5px; }
+  .ch-wiki-toc { width: auto; }
+  .ch-fact-btn { width: 32px; height: 40px; }
+  .ch-wiki-paper :is(.ch-wiki-img, .ch-wiki-side) { display: none; }   /* 휴대폰에서 편집할 때는 그림 · 목차를 접어서 입력칸이 바로 보이게 */
+  .ch-root .ch-wiki-paper .ql-editor { font-size: 14.5px; }
+  .ch-wiki-paper .ch-wiki.has-toc { grid-template-columns: minmax(0, 1fr); }
+  .ch-wiki-paper .ch-wiki.has-toc > .ch-wiki-box { grid-column: 1; }
+}
+/* 휴대폰: 도구 버튼을 묶음 구분 없이 촘촘히 모으고, 펼침 메뉴는 도구 모음 바로 아래에 온전한 폭으로 열어요 */
+@media (max-width: 600px) {
+  .ch-name-move { width: 36px; min-height: 38px; font-size: 11px; }
+  .ch-wiki-paper .rt { position: relative; gap: 2px; padding: 6px; }
+  .ch-wiki-paper .rt-g { display: contents; }
+  .ch-wiki-paper .rt-wrap { position: static; }
+  .ch-wiki-paper .rt-pop { left: 6px; right: 6px; min-width: 0; max-height: 50vh; margin-top: 2px; overflow-y: auto; }
+  .ch-wiki-paper .rt-pop::before { display: none; }
+  .ch-wiki-paper .rt-linkbox { min-width: 0; }
+  .ch-root .ch-wiki-paper .ql-editor { padding: 16px 14px; }
+}
 /* 아이폰·아이패드는 16px보다 작은 입력칸을 누르면 화면을 확대해 버려요. 다른 기기의 글자 크기는 건드리지 않아요 */
 @supports (-webkit-touch-callout: none) {
-  :is(.ch-root, .ch-modal) :is(.in, .ch-tb-sel, .ch-formula-in, .ch-compact-sel), .ch-list-root .ch-toolbar .in, .ch-fact-rows :is(input, textarea) { font-size: 16px; }
+  :is(.ch-root, .ch-modal) :is(.in, .ch-tb-sel, .ch-formula-in, .ch-compact-sel), .ch-list-root .ch-toolbar .in, .ch-fact-rows :is(input, textarea), .ch-wiki-name input { font-size: 16px; }
   :is(.ch-root, .ch-modal) .ch-compact-sel { letter-spacing: 0; }
 }

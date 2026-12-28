@@ -4077,13 +4077,53 @@
   }
   const factValue = f => {
     if (!f.spoiler) return h('dd', null, richMemoNodes(f.value));
-    const dd = h('dd', null, h('button', { type: 'button', class: 'ch-wiki-hide', title: '누르면 보여요', onclick: () => dd.replaceChildren(richMemoNodes(f.value)) }, '스포일러 보기'));
-    return dd;
+    return h('dd', null, h('details', { class: 'ch-fact-sp' }, h('summary', null, '스포일러'), h('div', null, richMemoNodes(f.value))));
   };
-  const wikiBox = (ch, facts) => h('aside', { class: 'ch-wiki-box', 'aria-label': `${ch.name} 요약` },
-    h('div', { class: 'ch-wiki-name' }, h('strong', null, ch.name), ch.name_orig ? h('span', null, ch.name_orig) : null),
+  const NAME_PARTS = ['epithet', 'name', 'orig'];   // 이름 칸의 기본 순서(위에서부터)
+  const nameOrder = ch => (ch.name_order ? ch.name_order.split(',') : NAME_PARTS);
+  const wikiName = ch => nameOrder(ch).map(part => (part === 'name' ? h('strong', null, ch.name)
+    : part === 'epithet' ? (ch.epithet ? h('span', { class: 'ch-wiki-epithet' }, ch.epithet) : null)
+      : ch.name_orig ? h('span', null, ch.name_orig) : null));
+  // 편집 화면의 이름 칸: 위쪽 미리보기를 보면서 이명 · 이름 · 원문을 고치고, 화살표로 위아래 순서를 바꿔요
+  function nameEditor(ch) {
+    const field = (value, label, max) => h('input', { type: 'text', maxlength: String(max), value: value || '', placeholder: label, 'aria-label': label, oninput: () => draw(), onkeydown: e => { if (e.key === 'Enter') e.preventDefault(); } });
+    const epithet = field(ch.epithet, '이명', 120), name = field(ch.name, '이름', 120), orig = field(ch.name_orig, '이름 원문', 200);
+    name.required = true;
+    const preview = h('div', { class: 'ch-wiki-name-view', 'aria-live': 'polite' }), rows = h('div', { class: 'ch-name-rows' });
+    const read = () => ({ name: name.value.trim(), name_orig: orig.value.trim(), epithet: epithet.value.trim(), name_order: [...rows.children].map(row => row.dataset.part).join(',') });
+    const draw = () => {
+      preview.replaceChildren(...wikiName(read()).filter(Boolean));
+      [...rows.children].forEach(row => { const [up, down] = row.querySelectorAll('button'); up.disabled = !row.previousElementSibling; down.disabled = !row.nextElementSibling; });
+    };
+    const row = (part, label, input) => {
+      const move = (text, title, go) => h('button', { type: 'button', class: 'ch-name-move', title, 'aria-label': `${label} ${title}`, onclick: () => { go(); draw(); } }, text);
+      const el = h('div', { class: 'ch-name-row', 'data-part': part }, input,
+        move('▲', '위로', () => el.previousElementSibling?.before(el)), move('▼', '아래로', () => el.nextElementSibling?.after(el)));
+      return el;
+    };
+    const all = { epithet: row('epithet', '이명', epithet), name: row('name', '이름', name), orig: row('orig', '이름 원문', orig) };
+    rows.append(...nameOrder(ch).map(part => all[part]));
+    draw();
+    return { els: [preview, rows], read };
+  }
+  const wikiBox = (ch, facts, name = wikiName(ch)) => h('aside', { class: 'ch-wiki-box', 'aria-label': `${ch.name} 요약` },
+    h('div', { class: 'ch-wiki-name' }, ...name),
     ch.bust_image ? bustSlot(ch, { cls: 'ch-wiki-img', clickable: true }) : null,
     facts);
+
+  // 목차 규칙은 보기 · 편집 화면이 함께 써요. 제목(h1·h2)은 1, 소제목(h3~)은 2, 빈 제목과 나머지는 0
+  const headTitle = node => { const copy = node.cloneNode(true); copy.querySelectorAll('.ql-fn').forEach(n => n.remove()); return copy.textContent.replace(/\uFEFF/g, '').trim(); };   // 제목에 단 각주는 목차에서 빼요
+  const headLevel = node => (/^H[1-6]$/.test(node.nodeName) && node.textContent.trim() ? (Number(node.nodeName[1]) <= 2 ? 1 : 2) : 0);
+  function headNumbers() {
+    let top = 0, sub = 0;
+    return level => {
+      if (level === 1) { top++; sub = 0; } else sub++;
+      return level === 1 || !top ? `${level === 1 ? top : sub}.` : `${top}.${sub}.`;
+    };
+  }
+  const tocNav = (heads, jump) => h('nav', { class: 'ch-wiki-toc', 'aria-label': '목차' },
+    h('strong', null, '목차'),
+    ...heads.map(item => h('button', { type: 'button', class: [item.level === 2 && 'is-sub', item.spoiler && 'is-sp'].filter(Boolean).join(' '), onclick: () => jump(item) }, h('span', { class: 'ch-wiki-no' }, item.no), item.title)));
 
   function wikiProfile(ch, actions) {
     const facts = ch.facts || [];
@@ -4091,42 +4131,45 @@
     const source = h('div');
     source.innerHTML = memoHtml(ch.profile_memo);   // 서버가 거른 HTML이거나, 위에서 이스케이프한 글자
     loadCss(QUILL + 'quill.snow.css').catch(() => {});   // 게시판 글 보기와 같은 스타일. 못 불러와도 글은 보여요
-    // 제목(h1·h2)은 번호를 붙여 접을 수 있게 하고, 소제목(h3~)은 그 안에 둬요
+    // 제목(h1·h2)과 소제목(h3~)에 번호를 붙여 접을 수 있게 해요. 소제목은 제목 안에 들어가고, 스포일러로 표시한 제목은 접힌 채로 시작해요
     const heads = [];
-    let host = text, top = 0, sub = 0;
+    const numberOf = headNumbers();
+    let host = text, parent = text;
     for (const node of [...source.childNodes]) {
-      const level = /^H[1-6]$/.test(node.nodeName) && node.textContent.trim() ? (Number(node.nodeName[1]) <= 2 ? 1 : 2) : 0;
+      const level = headLevel(node);
       if (!level) { host.append(node); continue; }
       while (host.lastChild?.nodeName === 'P' && !host.lastChild.textContent.trim() && !host.lastChild.querySelector('img')) host.lastChild.remove();   // 제목 앞 빈 줄은 간격이 겹쳐서 빼요
-      if (level === 1) { top++; sub = 0; } else sub++;
-      const no = level === 1 || !top ? `${level === 1 ? top : sub}.` : `${top}.${sub}.`;
-      const item = { level, no, title: node.textContent.trim(), el: node };
+      const no = numberOf(level);
+      const spoiler = node.classList.contains('ql-sp-1');
+      const item = { level, no, spoiler, title: headTitle(node), el: h('summary', null, node) };
       heads.push(item);
       node.prepend(h('span', { class: 'ch-wiki-no' }, no));
-      if (level === 1) {
-        item.el = h('summary', null, node);
-        host = h('details', { class: 'ch-wiki-sec', open: true }, item.el);
-        text.append(host);
-      } else host.append(node);
+      host = h('details', { class: `ch-wiki-sec${level === 2 ? ' is-sub' : ''}${spoiler ? ' is-sp' : ''}`, open: !spoiler }, item.el);
+      if (level === 1) parent = host;
+      (level === 1 ? text : parent).append(host);
     }
+    for (const box of [text, ...text.querySelectorAll('.ch-wiki-sec')]) if (!box.closest('.is-sp')) window.NHActivity?.foldSpoilers?.(box);   // 이미 접힌 문단 안에서는 또 접지 않아요
     const jump = item => {
-      const box = item.el.closest('details');
-      if (box) box.open = true;
+      const own = item.el.parentElement;
+      if (!item.spoiler) own.open = true;   // 스포일러 문단은 목차로 가도 접어 둬요
+      for (let box = own.parentElement.closest('details'); box; box = box.parentElement.closest('details')) box.open = true;
       item.el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     };
-    if (heads.length > 1) {
-      const toc = h('nav', { class: 'ch-wiki-toc', 'aria-label': '목차' },
-        h('strong', null, '목차'),
-        ...heads.map(item => h('button', { type: 'button', class: item.level === 2 ? 'is-sub' : '', onclick: () => jump(item) }, h('span', { class: 'ch-wiki-no' }, item.no), item.title)));
-      text.insertBefore(toc, [...text.children].find(n => n.matches('details') || heads.some(item => item.el === n)));
-    }
+    const toc = heads.length > 1 ? tocNav(heads, jump) : null;
+    const notes = window.NHActivity?.footnotes?.(text);
     if (window.NHActivity) NHActivity.emoticonize(text);
     const empty = !facts.length && !text.childNodes.length;
-    return h('div', { class: 'ch-wiki paper', style: pointStyle(ch) },
-      wikiBox(ch, facts.length ? h('dl', null, ...facts.map(f => h('div', null, h('dt', null, f.label), factValue(f)))) : null),
+    // 첫 제목 앞의 머리말은 목차와 함께 요약표 옆에 둬요
+    const lead = h('div', { class: 'ql-editor rich ch-wiki-text' });
+    while (toc && text.firstChild && !text.firstChild.classList?.contains('ch-wiki-sec')) lead.append(text.firstChild);
+    // 요약표는 세로로 길게, 그 옆 남는 자리에 머리말과 목차, 본문은 아래 전체 폭. 목차가 없으면 본문이 요약표를 감싸고 흘러요
+    return h('div', { class: `ch-wiki paper${toc ? ' has-toc' : ' no-toc'}`, style: pointStyle(ch) },
+      wikiBox(ch, facts.length ? h('dl', null, ...facts.map(f => h('div', { class: f.spoiler ? 'is-sp' : null }, h('dt', null, f.label), factValue(f)))) : null),
+      toc ? h('div', { class: 'ch-wiki-side ql-snow' }, actions, lead.childNodes.length ? lead : null, toc) : null,
       h('article', { class: 'ch-wiki-body ql-snow' },
-        actions,
+        toc ? null : actions,
         empty ? h('p', { class: 'ch-dim' }, S.admin ? '아직 작성한 프로필이 없어요. ‘프로필 편집’에서 채워 주세요.' : '아직 작성된 프로필이 없어요.') : text,
+        notes,
         h('p', { class: 'ch-dim ch-wiki-foot' }, `조회 ${ch.views}`)));
   }
 
@@ -4259,12 +4302,23 @@
     view.replaceChildren(h('p', { class: 'dim' }, '프로필을 불러오는 중…'));
     const { data: ch } = await get('character_entry', { id });
     const back = '#/char/' + ch.id;
-    const facts = factsEditor(ch.facts);
+    const facts = factsEditor(ch.facts), names = nameEditor(ch);
     const host = h('div', { class: 'ed-rich' }, h('div', { class: 'ed-loading' }, '에디터를 불러오는 중…'));
     const saveBtn = h('button', { class: 'btn solid', type: 'submit', disabled: true }, 'SAVE');
     let editor = null;
     const formBtns = [btn('양식 불러오기', () => openLoadFormModal(facts, editor), 'sm'), btn('양식으로 저장', () => openSaveFormModal(facts, editor), 'sm')];
     formBtns.forEach(b => { b.disabled = true; });   // 에디터가 준비되면 켜요
+
+    // 보기 화면의 목차 자리. 본문을 고치는 대로 다시 그리고, 누르면 에디터 안의 그 제목으로 가요
+    const side = h('div', { class: 'ch-wiki-side' });
+    const drawToc = () => {
+      const numberOf = headNumbers(), root = editor?.quill.root;
+      const heads = [...(root?.children || [])].filter(headLevel).map(el => ({ el, level: headLevel(el), no: numberOf(headLevel(el)), title: headTitle(el), spoiler: el.classList.contains('ql-sp-1') }));
+      side.replaceChildren(heads.length > 1
+        ? tocNav(heads, item => { root.scrollTo({ top: item.el.offsetTop - 12 }); host.scrollIntoView({ block: 'nearest' }); })
+        : h('p', { class: 'ch-dim' }, '제목을 두 개 이상 넣으면 여기에 목차가 생겨요.'));
+    };
+    drawToc();
 
     openOnProfile = true;   // 저장하든 취소하든 프로필 탭으로 돌아가요
     view.replaceChildren(h('div', { class: 'ch-root' }, h('div', { class: 'paper ch-wiki-paper' }, h('form', {
@@ -4274,21 +4328,23 @@
         saveBtn.disabled = true;
         try {
           const memo = !editor ? ch.profile_memo : editor.isEmpty() ? '' : editor.getHTML();
-          await post('character_profile_save', { id: ch.id, facts: facts.read(), profile_memo: memo });
+          await post('character_profile_save', { id: ch.id, facts: facts.read(), profile_memo: memo, ...names.read() });
           toast('프로필을 저장했어요.');
           location.hash = back;
         } catch (err) { toast(err.message, true); saveBtn.disabled = false; }
       },
     },
     h('h2', { class: 'ed-title ch-wiki-edtitle' }, ch.name, h('small', null, '프로필 편집'), h('span', { class: 'ch-btn-row' }, ...formBtns)),
-    h('div', { class: 'ch-wiki', style: pointStyle(ch) },
-      wikiBox(ch, facts.els),
+    h('div', { class: 'ch-wiki has-toc', style: pointStyle(ch) },
+      wikiBox(ch, facts.els, names.els), side,
       h('div', { class: 'ch-wiki-body' }, host)),
     h('div', { class: 'ed-actions' }, h('a', { class: 'btn', href: back }, 'CANCEL'), saveBtn)))));
 
     try {
-      editor = await NHRich.create(host, { html: memoHtml(ch.profile_memo), pickImage });
+      editor = await NHRich.create(host, { spoiler: true, spoilerSections: true, footnote: true, html: memoHtml(ch.profile_memo), pickImage });
       addHeadingButtons(editor);
+      editor.quill.on('text-change', drawToc);
+      drawToc();
       host.append(NHResize.attach(editor.quill.container, { min: 260, key: 'nhCharProfile' }));
       host.querySelector('.ed-loading')?.remove();
       formBtns.forEach(b => { b.disabled = false; });

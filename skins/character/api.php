@@ -85,6 +85,8 @@ function character_ensure_tables(PDO $pdo): void
             extra_tabs TEXT NULL,
             profile_facts TEXT NULL,
             credits TEXT NULL,
+            epithet TEXT NULL,
+            name_order TEXT NULL,
             sheet_mode VARCHAR(16) NOT NULL DEFAULT 'none',
             google_sheet_url VARCHAR(2048) NOT NULL DEFAULT '',
             google_sheet_height INT NOT NULL DEFAULT 720,
@@ -144,7 +146,7 @@ function character_ensure_tables(PDO $pdo): void
 // 나중에 추가된 칸(한마디, 상단 이미지, 그림 위치). 이미 만들어진 표에는 처음 한 번만 덧붙여요.
 function character_ensure_added_columns(PDO $pdo, bool $sqlite): void
 {
-    foreach (['name_orig', 'quotes', 'hero_image', 'bust_pos', 'hero_pos', 'extra_tabs', 'profile_facts', 'credits'] as $col) {
+    foreach (['name_orig', 'quotes', 'hero_image', 'bust_pos', 'hero_pos', 'extra_tabs', 'profile_facts', 'credits', 'epithet', 'name_order'] as $col) {
         try {
             $pdo->query("SELECT {$col} FROM character_entries WHERE 1 = 0");
         } catch (PDOException $e) {
@@ -888,13 +890,22 @@ function route_character_profile_save(): void
     $in = json_body(2 * 1024 * 1024);
     $id = (int) ($in['id'] ?? 0);
     if ($id < 1) { fail('캐릭터를 찾을 수 없어요.', 404); }
-    character_row($boardId, $id);
+    $row = character_row($boardId, $id);
+    // 보내지 않으면 있던 내용을 그대로 둬요
+    $epithet = array_key_exists('epithet', $in) ? character_clean($in['epithet'], 120, '이명') : (string) ($row['epithet'] ?? '');
+    $name = array_key_exists('name', $in) ? character_clean($in['name'], 120, '캐릭터 이름') : (string) $row['name'];
+    if ($name === '') { fail('캐릭터 이름을 입력해 주세요.'); }
+    $nameOrig = array_key_exists('name_orig', $in) ? character_clean($in['name_orig'], 200, '이름 원어 표기') : (string) ($row['name_orig'] ?? '');
+    $order = array_key_exists('name_order', $in) ? character_clean($in['name_order'], 40, '이름 순서') : (string) ($row['name_order'] ?? '');
+    $parts = explode(',', $order);
+    sort($parts);
+    if ($order !== '' && $parts !== ['epithet', 'name', 'orig']) { fail('이름 순서를 확인해 주세요.'); }
     $facts = character_facts_clean($in['facts'] ?? []);
     $memo = character_memo_clean($in['profile_memo'] ?? '');
     character_facts_store(db(), $boardId, $id, $facts);
-    db()->prepare('UPDATE character_entries SET profile_memo = ?, updated_at = ? WHERE board_id = ? AND id = ?')
-        ->execute([$memo, date('Y-m-d H:i:s'), $boardId, $id]);
-    ok(['facts' => $facts, 'profile_memo' => $memo]);
+    db()->prepare('UPDATE character_entries SET profile_memo = ?, name = ?, name_orig = ?, epithet = ?, name_order = ?, updated_at = ? WHERE board_id = ? AND id = ?')
+        ->execute([$memo, $name, $nameOrig, $epithet, $order, date('Y-m-d H:i:s'), $boardId, $id]);
+    ok(['facts' => $facts, 'profile_memo' => $memo, 'name' => $name, 'name_orig' => $nameOrig, 'epithet' => $epithet, 'name_order' => $order]);
 }
 
 // ── 스포일러: 회원(과 관리자)만 볼 수 있어요 ──
@@ -973,6 +984,8 @@ function route_character_entry(): void
     $out['profile_memo'] = character_memo_is_rich($memo) ? sanitize_html($memo) : $memo;
     $out['quotes'] = (string) ($row['quotes'] ?? '');
     $out['credits'] = (string) ($row['credits'] ?? '');
+    $out['epithet'] = (string) ($row['epithet'] ?? '');   // 이명: 프로필 요약표의 이름 칸
+    $out['name_order'] = (string) ($row['name_order'] ?? '');   // 위에서부터의 순서. 비어 있으면 이명 · 이름 · 원문
     $out['hero_image'] = (string) ($row['hero_image'] ?? '');
     $out['hero_pos'] = (string) ($row['hero_pos'] ?? '');
     $tabs = json_decode((string) ($row['extra_tabs'] ?? ''), true);
@@ -996,7 +1009,7 @@ function route_character_entry(): void
     if (!is_admin()) {   // 숨긴 탭의 내용은 방문자에게 보내지 않아요
         $shown = character_visible_tabs($row);
         if (!in_array('sheet', $shown, true)) { $out = ['sheet_mode' => 'none', 'google_sheet_url' => '', 'sheet' => null, 'sheet_values' => null, 'template' => null] + $out; }
-        if (!in_array('profile', $shown, true)) { $out['profile_memo'] = ''; $out['facts'] = []; }
+        if (!in_array('profile', $shown, true)) { $out['profile_memo'] = ''; $out['facts'] = []; $out['epithet'] = ''; }
         if (!in_array('portrait', $shown, true)) { unset($out['tabs']['portrait']); }
     }
     ok($out);
