@@ -1016,8 +1016,8 @@ button.ch-hero-quote { min-height: 3em; }   /* 한마디 줄 수가 바뀌어도
 .ch-wiki-box dl > div { display: grid; grid-template-columns: 84px minmax(0, 1fr); border-top: 1px solid var(--ch-line); }
 .ch-wiki-box dt { padding: 7px 8px; background: color-mix(in srgb, var(--ch-point) 18%, var(--ch-surface)); font-weight: 700; text-align: center; overflow-wrap: anywhere; }
 .ch-wiki-box dd { margin: 0; padding: 7px 10px; overflow-wrap: anywhere; }
-.ch-wiki-box .is-sp dt { color: color-mix(in srgb, currentColor 55%, transparent); background: color-mix(in srgb, var(--ch-point) 8%, var(--ch-surface)); }
-.ch-wiki-box .is-sp dd { color: var(--ch-muted); }
+.ch-wiki-box .is-sp:not(:has(details[open])) dt { color: color-mix(in srgb, currentColor 55%, transparent); background: color-mix(in srgb, var(--ch-point) 8%, var(--ch-surface)); }
+.ch-wiki-box .is-sp:not(:has(details[open])) dd { color: var(--ch-muted); }
 .ch-fact-sp > summary { font-size: 12px; opacity: .75; cursor: pointer; }
 .ch-fact-sp > summary:is(:hover, :focus-visible) { opacity: 1; }
 /* 넓은 화면(보기 · 편집 같은 배치): 오른쪽에 세로 요약표, 왼쪽에 머리말과 목차, 아래에 전체 폭 본문 */
@@ -1028,7 +1028,7 @@ button.ch-hero-quote { min-height: 3em; }   /* 한마디 줄 수가 바뀌어도
   .ch-wiki.has-toc > .ch-wiki-body { grid-column: 1 / -1; }
   .ch-wiki.no-toc { display: flow-root; }
   .ch-wiki.no-toc > .ch-wiki-box { position: relative; float: right; width: clamp(220px, 34%, 280px); margin: 0 0 20px 28px; }
-  .ch-wiki.no-toc .ch-wiki-text > :is(.nh-sp, [class*=ql-box], blockquote) { display: flow-root; }
+  .ch-wiki.no-toc .ch-wiki-text > :is(.nh-sp, .ql-rel, [class*=ql-box], blockquote) { display: flow-root; }
 }
 .ch-wiki-side { min-width: 0; }
 .ch-wiki-side > .ch-wiki-toc { width: auto; margin: 0; }
@@ -1055,13 +1055,113 @@ button.ch-hero-quote { min-height: 3em; }   /* 한마디 줄 수가 바뀌어도
 .ch-wiki-sec.is-sub > summary { margin-bottom: 4px; padding-bottom: 0; border-bottom: 0; }
 .ch-root .ch-wiki .ch-wiki-text .is-sub > summary :is(h3, h4, h5, h6) { flex: 1; min-width: 0; margin: 0; }
 .ch-wiki-sec.is-sub > summary::before { width: 5px; height: 5px; }
-.ch-wiki-sec.is-sp > summary { opacity: .5; }
-.ch-wiki-sec.is-sp > summary::after { content: '스포일러'; flex: none; font: 600 11.5px/1.4 var(--ch-sans); }
-.ch-wiki-sec.is-sp > summary:is(:hover, :focus-visible) { opacity: .85; }
+.ch-wiki-sec.is-sp:not([open]) > summary { opacity: .5; }   /* 접혀 있을 때만 흐리게 */
+.ch-wiki-sec.is-sp > summary::after { content: '스포일러'; flex: none; opacity: .6; font: 600 11.5px/1.4 var(--ch-sans); }
+.ch-wiki-sec.is-sp:not([open]) > summary:is(:hover, :focus-visible) { opacity: .85; }
 .ch-wiki-toc button.is-sp { opacity: .5; }
 .ch-wiki-sec > summary:focus-visible { outline: 2px solid var(--ch-accent); outline-offset: 2px; }
 .ch-wiki-text :is(summary, h3) { scroll-margin-top: 84px; }
 .ch-wiki-foot { margin: 26px 0 0; font-size: 12px; }
+
+/* 인물 관계 카드: 양 끝에 얼굴, 가운데는 위아래 두 칸(한마디를 화살표 선 가운데에 끼우고 생각은 아래에), 맨 아래 줄에 이름과 관계 요약. 색은 화살표와 말풍선에만 써요 */
+.ql-rel { container-type: inline-size; margin: 16px 0; border: 1px solid var(--ch-line-strong); background: var(--ch-base); color: var(--ch-text); white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.ql-rel-stage { display: grid; grid-template-columns: clamp(150px, 21cqi, 208px) minmax(0, 1fr) clamp(150px, 21cqi, 208px); }
+.ql-rel-who { display: contents; }
+.ql-rel-a > * { grid-column: 1; }
+.ql-rel-b > * { grid-column: 3; }
+.ql-rel-face { position: relative; grid-row: 1; aspect-ratio: 4 / 5; }
+.ql-rel-face > div { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, currentColor 20%, var(--ch-base)); overflow: hidden; }
+.ql-rel .ql-rel-face img { display: block; margin: 0; border: 0; border-radius: 0; width: 100%; max-width: none; height: 100%; min-height: 0; object-fit: cover; object-position: 50% 20%; }
+.ql-rel-face span { font: 800 72px/1 var(--ch-sans); opacity: .55; }
+.ql-rel-who > strong { grid-row: 2; align-self: center; padding: 14px 12px; color: var(--ch-text); font: 700 17px/1.35 var(--ch-sans); letter-spacing: -.03em; text-align: center; }
+.ql-rel-mid { grid-area: 1 / 2; display: grid; grid-auto-rows: 1fr; min-width: 0; }
+.ql-rel-way { display: grid; grid-template-columns: minmax(28px, 1fr) minmax(0, auto) minmax(28px, 1fr); align-content: center; align-items: center; gap: 6px 16px; min-width: 0; padding: 16px 28px; text-align: center; }
+.ql-rel-way + .ql-rel-way { border-top: 1px solid var(--ch-line); }
+.ql-rel-way:not(:has(> strong)) { column-gap: 0; }   /* 한마디가 없으면 선을 끊지 않아요 */
+.ql-rel-way::before, .ql-rel-way::after { content: ''; grid-row: 1; height: 9px; background: currentColor; }
+.ql-rel-way::before { grid-column: 1; clip-path: inset(3.75px 0); }
+.ql-rel-way::after { grid-column: 3; clip-path: polygon(0 3.75px, calc(100% - 8px) 3.75px, calc(100% - 8px) 0, 100% 4.5px, calc(100% - 8px) 9px, calc(100% - 8px) 5.25px, 0 5.25px); }
+.ql-rel-ba::before { grid-column: 3; }
+.ql-rel-ba::after { grid-column: 1; scale: -1 1; }
+.ql-rel-way > strong { grid-area: 1 / 2; color: var(--ch-text); font: 700 20px/1.45 var(--ch-sans); letter-spacing: -.03em; text-wrap: balance; }
+.ql-rel .ql-rel-way > p { grid-area: 2 / 1 / 3 / 4; margin: 0; color: var(--ch-muted); font: 400 14px/1.6 var(--ch-sans); white-space: pre-line; text-wrap: balance; }
+.ql-rel-sum { grid-area: 2 / 2; align-self: center; display: grid; min-width: 0; padding: 14px 16px; text-align: center; }
+.ql-rel-title { color: var(--ch-text); font: 700 20px/1.35 var(--ch-sans); letter-spacing: -.035em; text-wrap: balance; }
+.ql-rel-now { color: var(--ch-muted); font: 500 13px/1.45 var(--ch-sans); }
+/* 지난 관계: 위 얼굴과 같은 칸에 맞춰 작은 글씨로 */
+.ql-rel-past { display: grid; gap: 16px; padding: 20px 24px 22px 0; background: color-mix(in srgb, var(--ch-ink) 5%, var(--ch-base)); }
+.ql-rel-then { position: relative; display: grid; grid-template-columns: calc(clamp(150px, 21cqi, 208px) - 14px) minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; padding-left: 14px; }
+.ql-rel-then::before { content: ''; position: absolute; top: 6px; left: 14px; width: 8px; height: 8px; background: var(--ch-muted); rotate: 45deg; }
+.ql-rel-then:not(:last-child)::after { content: ''; position: absolute; top: 19px; bottom: -17px; left: 17.5px; width: 1px; background: var(--ch-line-strong); }
+.ql-rel-when { grid-column: 1; min-width: 0; padding-left: 22px; }
+.ql-rel-when > strong { display: block; color: var(--ch-text); font: 700 14px/1.45 var(--ch-sans); }
+.ql-rel-when > span { display: block; color: var(--ch-muted); font: 400 13px/1.55 var(--ch-sans); }
+.ql-rel-old-ab { grid-column: 2; }
+.ql-rel-old-ba { grid-column: 3; }
+.ql-rel-old-ab, .ql-rel-old-ba { grid-row: 1; min-width: 0; }
+:is(.ql-rel-old-ab, .ql-rel-old-ba) > strong { display: block; color: color-mix(in oklab, currentColor 62%, var(--ch-text)); font: 700 14px/1.45 var(--ch-sans); letter-spacing: -.02em; }
+.ql-rel :is(.ql-rel-old-ab, .ql-rel-old-ba) > p { margin: 0; color: var(--ch-muted); font: 400 13px/1.55 var(--ch-sans); white-space: pre-line; }
+/* 대사: 메신저(DM) 모양. 양쪽에 동그란 얼굴, 왼쪽은 회색 · 오른쪽은 그 사람 색 말풍선. 이어서 말하면 바짝 붙이고 얼굴은 마지막 말에만 */
+.ql-rel-says { padding: 24px max(20px, calc(50% - 240px)) 26px; }
+.ql-rel-stage + .ql-rel-says { border-top: 1px solid var(--ch-line); }
+.ql-rel .ql-rel-says > p { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 8px; margin: 16px 0 0; padding-right: 44px; }
+.ql-rel .ql-rel-says > .ql-rel-say-b { grid-template-columns: minmax(0, 1fr) 36px; padding: 0 0 0 44px; }
+.ql-rel .ql-rel-says > :is(:first-child, .ql-rel-say-a + .ql-rel-say-a, .ql-rel-say-b + .ql-rel-say-b) { margin-top: 0; }
+.ql-rel .ql-rel-says > :is(.ql-rel-say-a + .ql-rel-say-a, .ql-rel-say-b + .ql-rel-say-b) { margin-top: 3px; }
+.ql-rel-says > p::before { content: attr(data-name); grid-area: 1 / 2; margin: 0 0 5px 4px; color: var(--ch-muted); font: 400 12px/1.4 var(--ch-sans); }
+.ql-rel-says > .ql-rel-say-b::before { grid-column: 1; justify-self: end; margin: 0 4px 5px 0; }
+.ql-rel-says > :is(.ql-rel-say-a + .ql-rel-say-a, .ql-rel-say-b + .ql-rel-say-b)::before { display: none; }
+.ql-rel-pic { grid-area: 2 / 1; align-self: end; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: color-mix(in srgb, currentColor 20%, var(--ch-base)); font: 700 14px/1 var(--ch-sans); overflow: hidden; }
+.ql-rel-say-b > .ql-rel-pic { grid-column: 2; }
+.ql-rel-says > :is(.ql-rel-say-a:has(+ .ql-rel-say-a), .ql-rel-say-b:has(+ .ql-rel-say-b)) > .ql-rel-pic { visibility: hidden; }
+.ql-rel .ql-rel-pic img { display: block; margin: 0; border: 0; border-radius: 0; width: 100%; max-width: none; height: 100%; min-height: 0; object-fit: cover; object-position: 50% 20%; }
+.ql-rel-line { grid-area: 2 / 2; justify-self: start; padding: 8px 13px; border-radius: 18px; background: color-mix(in srgb, var(--ch-ink) 9%, var(--ch-base)); font: 400 15px/20px var(--ch-sans); letter-spacing: -.015em; text-wrap: pretty; -webkit-text-fill-color: var(--ch-text); }
+.ql-rel-say-b > .ql-rel-line { grid-column: 1; justify-self: end; background: color-mix(in oklab, currentColor 80%, #14161f); background: oklch(from currentColor min(l, .57) c h); -webkit-text-fill-color: #fff; }
+.ql-rel-say-a + .ql-rel-say-a > .ql-rel-line { border-top-left-radius: 5px; }
+.ql-rel-say-b + .ql-rel-say-b > .ql-rel-line { border-top-right-radius: 5px; }
+.ql-rel-say-a:has(+ .ql-rel-say-a) > .ql-rel-line { border-bottom-left-radius: 5px; }
+.ql-rel-say-b:has(+ .ql-rel-say-b) > .ql-rel-line { border-bottom-right-radius: 5px; }
+@container (max-width: 560px) {
+  .ql-rel-stage { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ql-rel-b > * { grid-column: 2; }
+  .ql-rel-who > strong { padding: 10px 12px 12px; font-size: 16px; }
+  .ql-rel-mid { grid-area: 3 / 1 / 4 / -1; grid-auto-rows: auto; border-top: 1px solid var(--ch-line); }
+  .ql-rel-way { column-gap: 10px; padding: 16px; }
+  .ql-rel-way > strong { font-size: 18px; }
+  .ql-rel-sum { grid-area: 4 / 1 / 5 / -1; border-top: 1px solid var(--ch-line); }
+  .ql-rel-past { gap: 22px; padding: 18px 16px 20px 0; }
+  .ql-rel-then { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ql-rel-then:not(:last-child)::after { bottom: -23px; }
+  .ql-rel-then > * { grid-column: 1; grid-row: auto; }
+  .ql-rel-then > :is(.ql-rel-old-ab, .ql-rel-old-ba) { padding-left: 22px; }
+  :is(.ql-rel-old-ab, .ql-rel-old-ba)::before { content: attr(data-to); display: block; color: var(--ch-muted); font: 400 12px/1.5 var(--ch-sans); }
+  .ql-rel-says { padding: 20px 14px 22px; }
+  .ql-rel .ql-rel-says > p { padding-right: 20px; }
+  .ql-rel .ql-rel-says > .ql-rel-say-b { padding: 0 0 0 20px; }
+}
+.ql-editor[contenteditable=true] .ql-rel { cursor: pointer; user-select: none; }
+.ql-editor[contenteditable=true] .ql-rel:hover { border-color: var(--ch-accent); }
+/* 관계 편집 팝업 */
+.ch-rel-form { gap: 18px; }
+.ch-rel-preview .ql-rel { margin: 0; }
+.ch-rel-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.ch-rel-person { display: grid; gap: 10px; min-width: 0; }
+.ch-rel-person > h4 { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.ch-rel-person > .btn { justify-self: start; }
+.ch-rel-form .ch-color-row + small { display: none; }   /* 카드 · 상단 색 안내는 여기와 맞지 않아요 */
+.ch-rel-lines { display: grid; gap: 8px; }
+.ch-rel-then { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--ch-line); }
+.ch-rel-then-head { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto auto auto; gap: 6px; }
+.ch-rel-then h5 { margin: 0; color: var(--ch-muted); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.ch-rel-then .ch-rel-person { gap: 6px; }
+.ch-rel-line { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 8px; }
+@media (max-width: 600px) {
+  .ch-rel-cols { grid-template-columns: minmax(0, 1fr); }
+  .ch-rel-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .ch-rel-then-head { grid-template-columns: repeat(3, auto) minmax(0, 1fr); }
+  .ch-rel-then-head > input { grid-column: 1 / -1; }
+  .ch-rel-line > select { grid-column: 1 / -1; }
+}
 
 /* 프로필 편집 화면: 요약표는 보이는 모습 그대로 칸을 눌러 고쳐요 */
 .ch-wiki-edtitle { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; margin: 0 0 22px; }

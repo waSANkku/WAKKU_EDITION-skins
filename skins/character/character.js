@@ -4125,11 +4125,221 @@
     h('strong', null, '목차'),
     ...heads.map(item => h('button', { type: 'button', class: [item.level === 2 && 'is-sub', item.spoiler && 'is-sp'].filter(Boolean).join(' '), onclick: () => jump(item) }, h('span', { class: 'ch-wiki-no' }, item.no), item.title)));
 
+  // ── 인물 관계 카드 ──────────────────────────────────────
+  // 본문 HTML 안에 그대로 저장해요(서버는 ql-로 시작하는 class와 color만 남겨요). 그림 위치는 ql-rel-at-가로-세로-확대 class에 적어요.
+  // 값: { now, title, a, b: { name, face, pos, color }, ab, ba: { label, text }, past: [{ when, title, ab, ba }], says: [{ by: 'a' | 'b', text }] }
+  // now = 지금 시기의 이름. past = 지난 관계(적은 순서대로). 지금 관계만 크게, 지난 관계는 작게 보여줘요
+  const REL_COLORS = { a: DEFAULT_BUST_COLOR, b: '#D9738C' };
+  const REL_SAYS_MAX = 10, REL_PAST_MAX = 12;
+  function relCard(v) {
+    const tint = by => `color:${hexColor(v[by].color, REL_COLORS[by])}`;
+    const portrait = by => {
+      const { name, face, pos } = v[by], at = parsePos(pos);
+      const img = face ? h('img', { src: face, alt: name ? `${name} 얼굴` : '', class: at ? `ql-rel-at-${at.x}-${at.y}-${at.zoom}` : null, referrerpolicy: 'no-referrer', draggable: 'false' }) : null;
+      if (img) applyPos(img, at);
+      return img || h('span', { 'aria-hidden': 'true' }, [...name][0] || '');
+    };
+    const who = by => h('div', { class: `ql-rel-who ql-rel-${by}`, style: tint(by) }, h('div', { class: 'ql-rel-face' }, h('div', null, portrait(by))), h('strong', null, v[by].name));
+    const way = (key, by) => (v[key].label || v[key].text
+      ? h('div', { class: `ql-rel-way ql-rel-${key}`, style: tint(by) }, v[key].label ? h('strong', null, v[key].label) : null, v[key].text ? h('p', null, v[key].text) : null) : null);
+    const old = (key, by, from, to, { label, text }) => (label || text
+      ? h('div', { class: `ql-rel-old-${key}`, style: tint(by), 'data-to': `${v[from].name} → ${v[to].name}` }, label ? h('strong', null, label) : null, text ? h('p', null, text) : null) : null);
+    const then = p => h('div', { class: 'ql-rel-then' },
+      h('div', { class: 'ql-rel-when' }, p.when ? h('strong', null, p.when) : null, p.title ? h('span', null, p.title) : null),
+      old('ab', 'a', 'a', 'b', p.ab), old('ba', 'b', 'b', 'a', p.ba));
+    const now = v.now || (v.past.length ? '현재' : '');
+    return h('div', { class: 'ql-rel' }, h('div', { class: 'ql-rel-in' },
+      h('div', { class: 'ql-rel-stage' },
+        who('a'),
+        h('div', { class: 'ql-rel-mid' }, way('ab', 'a'), way('ba', 'b')),
+        who('b'),
+        now || v.title ? h('div', { class: 'ql-rel-sum' }, now ? h('span', { class: 'ql-rel-now' }, now) : null, v.title ? h('strong', { class: 'ql-rel-title' }, v.title) : null) : null),
+      v.past.length ? h('div', { class: 'ql-rel-past' }, ...v.past.map(then)) : null,
+      v.says.length ? h('div', { class: 'ql-rel-says' }, ...v.says.map(({ by, text }) => h('p', { class: `ql-rel-say-${by}`, style: tint(by), 'data-name': v[by].name }, h('span', { class: 'ql-rel-pic' }, portrait(by)), h('span', { class: 'ql-rel-line' }, text)))) : null));
+  }
+  const cssHex = value => {
+    const m = /^rgb\((\d+), ?(\d+), ?(\d+)\)$/.exec(value || '');
+    return m ? '#' + m.slice(1).map(n => Number(n).toString(16).padStart(2, '0')).join('') : value || '';
+  };
+  function relValue(el) {
+    const text = selector => el.querySelector(selector)?.textContent.trim() || '';
+    const who = by => {
+      const img = el.querySelector(`.ql-rel-${by} img`), at = /ql-rel-at-(\d+)-(\d+)-(\d+)/.exec(img?.className || '');
+      return { name: text(`.ql-rel-${by} > strong`), face: relFace(img?.getAttribute('src')), pos: at ? at.slice(1).join(' ') : '', color: hexColor(cssHex(el.querySelector(`.ql-rel-${by}`)?.style.color), REL_COLORS[by]) };
+    };
+    const way = key => ({ label: text(`.ql-rel-${key} > strong`), text: text(`.ql-rel-${key} > p`) });
+    return {
+      now: text('.ql-rel-now'), past: [...el.querySelectorAll('.ql-rel-then')].slice(0, REL_PAST_MAX).map(row => {
+        const inner = selector => row.querySelector(selector)?.textContent.trim() || '';
+        const was = key => ({ label: inner(`.ql-rel-old-${key} > strong`), text: inner(`.ql-rel-old-${key} > p`) });
+        return { when: inner('.ql-rel-when > strong'), title: inner('.ql-rel-when > span'), ab: was('ab'), ba: was('ba') };
+      }),
+      title: text('.ql-rel-title'), a: who('a'), b: who('b'), ab: way('ab'), ba: way('ba'),
+      says: [...el.querySelectorAll('.ql-rel-says > p')].slice(0, REL_SAYS_MAX).map(p => ({ by: p.classList.contains('ql-rel-say-b') ? 'b' : 'a', text: (p.querySelector('.ql-rel-line') || p).textContent.trim() })),
+    };
+  }
+  // 본문에 저장할 수 있는 주소(https · 사이트에 올린 파일)만 써요
+  const relFace = src => (/^https:\/\/|^\.\.\/uploads\/[\w.-]+$/i.test(src || '') ? src : '');
+
+  // 에디터에 관계 카드를 등록하고 버튼을 달아요. 카드를 누르면 다시 고칠 수 있어요
+  function addRelations({ quill, el: bar }, makeFirst) {
+    const button = h('button', { type: 'button', class: 'rt-b', title: '인물 관계 카드 넣기', onmousedown: e => e.preventDefault(), onclick: () => {
+      const at = quill.getSelection(true).index;
+      openRelationModal(makeFirst(), false, (value, spoiler) => {
+        const [line, offset] = quill.getLine(at);
+        const pos = line.length() <= 1 ? at - offset : at - offset + line.length();   // 쓰던 줄을 가르지 않고 다음 줄에 넣어요
+        quill.insertEmbed(pos, 'relation', value, 'user');
+        if (spoiler) quill.formatLine(pos, 1, 'spoiler', '1', 'user');
+        if (pos + 1 >= quill.getLength()) quill.insertText(pos + 1, '\n', 'user');
+        quill.setSelection(pos + 1, 0, 'user');
+      });
+    } }, '관계');
+    bar.querySelector('.rt-b[title="박스"]')?.closest('.rt-g').append(button);
+    quill.root.addEventListener('click', e => {
+      const node = e.target.closest('.ql-rel'), blot = node && Quill.find(node);
+      if (!blot) return;
+      const pos = quill.getIndex(blot);
+      openRelationModal(relValue(node), node.classList.contains('ql-sp-1'), (value, spoiler) => {
+        quill.deleteText(pos, 1, 'user');
+        quill.insertEmbed(pos, 'relation', value, 'user');
+        if (spoiler) quill.formatLine(pos, 1, 'spoiler', '1', 'user');
+      }, () => quill.deleteText(pos, 1, 'user'));
+    });
+  }
+  function registerRelation() {
+    if (registerRelation.done === Quill) return;
+    registerRelation.done = Quill;
+    const BlockEmbed = Quill.import('blots/block/embed');
+    class Relation extends BlockEmbed {
+      static create(value) {
+        const node = super.create();
+        node.append(...relCard(value).childNodes);
+        node.setAttribute('contenteditable', 'false');
+        return node;
+      }
+      static value(node) { return relValue(node); }
+    }
+    Relation.blotName = 'relation'; Relation.tagName = 'div'; Relation.className = 'ql-rel';
+    Quill.register(Relation, true);
+  }
+
+  function openRelationModal(first, isSpoiler, onSave, onDelete) {
+    const field = (label, control) => h('label', { class: 'ch-field' }, h('span', null, label), control);
+    const input = (value, max, placeholder) => h('input', { class: 'in', type: 'text', maxlength: String(max), value, placeholder, oninput: () => draw() });
+    const area = (value, placeholder) => h('textarea', { class: 'in', rows: '3', maxlength: '300', placeholder, oninput: () => draw() }, value);
+    const preview = h('div', { class: 'ch-rel-preview' });
+    const title = input(first.title, 40, '예: 숙적, 소꿉친구 (선택)');
+    const person = (by, label) => {
+      const name = input(first[by].name, 60, '이름');
+      const face = imagePicker({
+        label: '얼굴 이미지', image: first[by].face, color: hexColor(first[by].color, REL_COLORS[by]), onChange: () => draw(),
+        crop: { initial: first[by].pos, auto: { x: 50, y: 20, zoom: 100 }, frames: [{ label: '카드에 보이는 모습', ratio: '4 / 5' }] },
+      });
+      face.el.addEventListener('input', () => draw());                 // 위치 · 색을 바꿀 때
+      face.el.addEventListener('pointerup', () => draw());
+      face.el.addEventListener('click', () => draw());
+      return { name, face, el: h('section', { class: 'ch-rel-person' }, h('h4', null, label), field('이름', name), face.el) };
+    };
+    const a = person('a', '왼쪽 인물'), b = person('b', '오른쪽 인물');
+    const way = key => ({ label: input(first[key].label, 40, '한마디 (예: 지켜 주고 싶은 사람)'), text: area(first[key].text, '어떻게 생각하는지 (선택)'), head: h('h4') });
+    const ab = way('ab'), ba = way('ba');
+    const now = input(first.now, 30, '예: 현재, 고3 겨울 (비우면 ‘현재’)');
+    const spoiler = h('input', { type: 'checkbox', checked: isSpoiler });
+    // 지난 관계: 시기마다 한마디와 생각을 남겨요
+    const pastRows = h('div', { class: 'ch-rel-lines' });
+    const addPast = (p = { when: '', title: '', ab: { label: '', text: '' }, ba: { label: '', text: '' } }, focus = false) => {
+      if (pastRows.children.length >= REL_PAST_MAX) { toast(`지난 관계는 ${REL_PAST_MAX}개까지 넣을 수 있어요.`, true); return false; }
+      const when = input(p.when, 30, '시기 (예: 첫 만남)'), was = input(p.title, 40, '그때의 관계 (선택)');
+      const pair = key => { const label = input(p[key].label, 40, '한마디'), text = area(p[key].text, '생각 (선택)'), head = h('h5'); text.rows = 2; return { label, text, head, el: h('div', { class: 'ch-rel-person' }, head, label, text) }; };
+      const pab = pair('ab'), pba = pair('ba');
+      const tool = (mark, label, run) => h('button', { type: 'button', class: 'btn sm ch-clear-btn', title: label, 'aria-label': label, onclick: () => { run(); draw(); } }, mark);
+      const row = h('section', { class: 'ch-rel-then' },
+        h('div', { class: 'ch-rel-then-head' }, when, was,
+          tool('▲', '위로', () => row.previousElementSibling?.before(row)), tool('▼', '아래로', () => row.nextElementSibling?.after(row)), tool('✕', '지난 관계 삭제', () => row.remove())),
+        h('div', { class: 'ch-rel-cols' }, pab.el, pba.el));
+      row.heads = [pab.head, pba.head];
+      row.read = () => ({ when: when.value.trim(), title: was.value.trim(), ab: { label: pab.label.value.trim(), text: pab.text.value.trim() }, ba: { label: pba.label.value.trim(), text: pba.text.value.trim() } });
+      pastRows.append(row);
+      if (focus) { draw(); when.focus(); }
+      return true;
+    };
+    // 관계가 달라졌을 때: 지금 적힌 내용을 지난 관계로 내리고 새로 적어요
+    const archive = () => {
+      const v = read();
+      if (![v.title, v.ab.label, v.ab.text, v.ba.label, v.ba.text].some(Boolean)) { toast('옮길 내용이 없어요. 한마디나 생각을 먼저 적어 주세요.', true); return; }
+      if (!addPast({ when: v.now, title: v.title, ab: v.ab, ba: v.ba })) return;
+      [now, title, ab.label, ab.text, ba.label, ba.text].forEach(el => { el.value = ''; });
+      draw();
+      toast('지난 관계로 옮겼어요. 지금 관계를 새로 적어 주세요.');
+      ab.label.focus();
+    };
+    const says = h('div', { class: 'ch-rel-lines' });
+    const addSay = (say = { by: says.children.length % 2 ? 'b' : 'a', text: '' }, focus = false) => {
+      if (says.children.length >= REL_SAYS_MAX) { toast(`대사는 ${REL_SAYS_MAX}개까지 넣을 수 있어요.`, true); return; }
+      const by = h('select', { class: 'in', 'aria-label': '말하는 사람', onchange: () => draw() }, h('option', { value: 'a' }), h('option', { value: 'b' }));
+      const text = input(say.text, 200, '대사');
+      by.value = say.by;
+      const row = h('div', { class: 'ch-rel-line' }, by, text, h('button', { type: 'button', class: 'btn sm ch-clear-btn', title: '대사 삭제', 'aria-label': '대사 삭제', onclick: () => { row.remove(); draw(); } }, '✕'));
+      row.read = () => ({ by: by.value, text: text.value.trim() });
+      says.append(row);
+      if (focus) { draw(); text.focus(); }
+    };
+    const read = () => {
+      const who = p => ({ name: p.name.value.trim(), face: p.face.image, pos: p.face.pos, color: p.face.color });
+      const to = w => ({ label: w.label.value.trim(), text: w.text.value.trim() });
+      const past = [...pastRows.children].map(row => row.read()).filter(p => p.when || p.title || p.ab.label || p.ab.text || p.ba.label || p.ba.text);
+      return { now: now.value.trim(), past, title: title.value.trim(), a: who(a), b: who(b), ab: to(ab), ba: to(ba), says: [...says.children].map(row => row.read()).filter(line => line.text) };
+    };
+    const draw = () => {
+      const v = read(), left = v.a.name || '왼쪽', right = v.b.name || '오른쪽';
+      ab.head.textContent = `${left} → ${right}`;
+      ba.head.textContent = `${right} → ${left}`;
+      [...pastRows.children].forEach(row => { [ab, ba].forEach((w, i) => { row.heads[i].textContent = w.head.textContent; }); });
+      says.querySelectorAll('select').forEach(el => { el.options[0].textContent = left; el.options[1].textContent = right; });
+      preview.replaceChildren(relCard(v));
+    };
+    first.past.forEach(p => addPast(p));
+    first.says.forEach(line => addSay(line));
+    const modal = openModal({
+      title: onDelete ? '인물 관계 고치기' : '인물 관계 넣기',
+      wide: true,
+      body: h('div', { class: 'ch-stack ch-rel-form' },
+        preview,
+        h('label', { class: 'ch-chk-row' }, spoiler, h('span', null, '스포일러로 접어 두기 (누르면 펼쳐져요)')),
+        h('div', { class: 'ch-rel-cols' }, field('두 사람의 관계', title), field('지금 시기 (선택)', now)),
+        h('div', { class: 'ch-rel-cols' }, a.el, b.el),
+        h('div', { class: 'ch-rel-cols' }, ...[ab, ba].map(w => h('section', { class: 'ch-rel-person' }, w.head, field('한마디', w.label), field('생각', w.text)))),
+        h('section', { class: 'ch-rel-person' }, h('h4', null, '지난 관계'),
+          h('p', { class: 'ch-modal-hint' }, '시간이 흐르며 달라진 관계를 시기별로 남겨요. 카드에는 지금 관계만 크게, 지난 관계는 아래에 작게 보여요.'),
+          pastRows, h('div', { class: 'ch-btn-row' }, btn('지금 내용을 지난 관계로 옮기기', archive, 'sm'), btn('+ 직접 추가', () => addPast(undefined, true), 'sm'))),
+        h('section', { class: 'ch-rel-person' }, h('h4', null, '관계를 보여주는 대사'), says, btn('+ 대사 추가', () => addSay(undefined, true), 'sm'))),
+      actions: [
+        close => (onDelete ? btn('카드 삭제', () => { if (confirm('이 관계 카드를 삭제할까요?')) { onDelete(); close(); } }) : null),
+        close => btn('취소', close),
+        close => btn(onDelete ? '고치기' : '넣기', () => {
+          const v = read();
+          if (!v.a.name || !v.b.name) { toast('두 사람의 이름을 모두 입력해 주세요.', true); (v.a.name ? b : a).name.focus(); return; }
+          if ([v.a, v.b].some(p => p.face && !relFace(p.face))) { toast('얼굴 이미지는 https로 시작하는 주소만 쓸 수 있어요.', true); return; }
+          onSave(v, spoiler.checked);
+          close();
+        }, 'solid'),
+      ],
+    });
+    modal.overlay.addEventListener('click', e => { if (e.target === modal.overlay) e.stopImmediatePropagation(); }, true);   // 적던 내용이 바깥 클릭으로 사라지지 않게
+    draw();
+    (first.a.name ? b : a).name.focus();
+  }
+
   function wikiProfile(ch, actions) {
     const facts = ch.facts || [];
     const text = h('div', { class: 'ql-editor rich ch-wiki-text' });
     const source = h('div');
     source.innerHTML = memoHtml(ch.profile_memo);   // 서버가 거른 HTML이거나, 위에서 이스케이프한 글자
+    source.querySelectorAll('.ql-rel').forEach(node => {
+      const card = relCard(relValue(node));
+      card.classList.toggle('ql-sp-1', node.classList.contains('ql-sp-1'));
+      node.replaceWith(card);
+    });
     loadCss(QUILL + 'quill.snow.css').catch(() => {});   // 게시판 글 보기와 같은 스타일. 못 불러와도 글은 보여요
     // 제목(h1·h2)과 소제목(h3~)에 번호를 붙여 접을 수 있게 해요. 소제목은 제목 안에 들어가고, 스포일러로 표시한 제목은 접힌 채로 시작해요
     const heads = [];
@@ -4341,8 +4551,17 @@
     h('div', { class: 'ed-actions' }, h('a', { class: 'btn', href: back }, 'CANCEL'), saveBtn)))));
 
     try {
-      editor = await NHRich.create(host, { spoiler: true, spoilerSections: true, footnote: true, html: memoHtml(ch.profile_memo), pickImage });
+      editor = await NHRich.create(host, { spoiler: true, spoilerSections: true, footnote: true, pickImage });
+      registerRelation();   // 관계 카드를 등록한 뒤에 본문을 넣어야 카드로 읽혀요
+      const { quill, isEmpty } = editor;
+      editor.isEmpty = () => isEmpty() && !quill.root.querySelector('.ql-rel');
+      const saved = memoHtml(ch.profile_memo);
+      if (saved) { quill.clipboard.dangerouslyPasteHTML(saved); quill.history.clear(); }
       addHeadingButtons(editor);
+      addRelations(editor, () => {
+        const now = names.read();
+        return { now: '', past: [], title: '', a: { name: now.name, face: relFace(ch.bust_image), pos: ch.bust_pos, color: hexColor(ch.bust_color, REL_COLORS.a) }, b: { name: '', face: '', pos: '', color: REL_COLORS.b }, ab: { label: '', text: '' }, ba: { label: '', text: '' }, says: [] };
+      });
       editor.quill.on('text-change', drawToc);
       drawToc();
       host.append(NHResize.attach(editor.quill.container, { min: 260, key: 'nhCharProfile' }));
